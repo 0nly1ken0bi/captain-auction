@@ -31,6 +31,34 @@ function request_body(): array
     return $data;
 }
 
+/** Refuses an action once a visitor has used it $max times within the window. Visitors are kept only as a keyed hash. */
+function rate_limit(string $bucket, int $max, int $windowMs, string $message): void
+{
+    $visitor = hash_hmac('sha256', (string) ($_SERVER['REMOTE_ADDR'] ?? ''), 'ca-rate|' . (string) config('db.pass', '') . '|' . (string) config('db.name', ''));
+    $now = now_ms();
+    db_exec('DELETE FROM ca_rate WHERE bucket = ? AND created_at < ?', [$bucket, $now - $windowMs]);
+    $used = (int) db_value('SELECT COUNT(*) FROM ca_rate WHERE bucket = ? AND visitor = ?', [$bucket, $visitor]);
+    if ($used >= $max) {
+        respond(['ok' => false, 'error' => $message], 429);
+    }
+    db_exec('INSERT INTO ca_rate (bucket, visitor, created_at) VALUES (?, ?, ?)', [$bucket, $visitor, $now]);
+}
+
+/** Deletes auctions that were set up but never started within 30 days, a few at a time. */
+function cleanup_stale_setups(): void
+{
+    $cutoff = now_ms() - 30 * 86400 * 1000;
+    $ids = array_column(db_all("SELECT id FROM ca_auctions WHERE status = 'setup' AND created_at < ? LIMIT 20", [$cutoff]), 'id');
+    foreach ($ids as $id) {
+        db_transaction(function () use ($id) {
+            foreach (['ca_bids', 'ca_events', 'ca_lots', 'ca_players', 'ca_captains'] as $table) {
+                db_exec("DELETE FROM {$table} WHERE auction_id = ?", [$id]);
+            }
+            db_exec("DELETE FROM ca_auctions WHERE id = ? AND status = 'setup'", [$id]);
+        });
+    }
+}
+
 function require_access(string $auctionId, ?string $role = null): array
 {
     $access = resolve_access($auctionId, (string) ($_SERVER['HTTP_X_AUCTION_KEY'] ?? ''));
@@ -84,6 +112,8 @@ try {
     switch ($action) {
         case 'create':
             $body = request_body();
+            rate_limit('create', 10, 3600 * 1000, 'Too many new auctions from this connection. Try again in an hour.');
+            cleanup_stale_setups();
             respond(['ok' => true] + create_auction((string) ($body['title'] ?? '')));
 
         case 'setup':
