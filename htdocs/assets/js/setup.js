@@ -112,7 +112,11 @@
   }
 
   function check(step) {
-    if (step === 0 && !state.rows.length) return 'Upload a player list first.';
+    if (step === 0 && !state.rows.length) {
+      // Pasted text that was never loaded with its button still counts.
+      if ($('#csv-paste').value.trim()) loadCsv($('#csv-paste').value);
+      if (!state.rows.length) return 'Upload a player list first.';
+    }
     if (step === 1 && !(state.nameIndex >= 0 && state.nameIndex < state.labels.length)) return 'Choose the player name column.';
     if (step === 2) {
       readCaptains();
@@ -151,6 +155,12 @@
     fileInput.value = '';
   });
   $('#paste-btn').addEventListener('click', function () { loadCsv($('#csv-paste').value); });
+  // Pasting loads the list straight away (the button stays for typed or edited text).
+  $('#csv-paste').addEventListener('paste', function () {
+    setTimeout(function () {
+      if ($('#csv-paste').value.trim()) loadCsv($('#csv-paste').value);
+    }, 0);
+  });
   $('#clear-players').addEventListener('click', function () {
     state.rows = []; state.labels = []; state.visible = []; state.nameIndex = 0;
     renderPlayers();
