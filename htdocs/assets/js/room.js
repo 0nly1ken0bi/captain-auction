@@ -1,0 +1,544 @@
+(function () {
+  'use strict';
+  var el = CA.el, $ = CA.$, $$ = CA.$$;
+  var params = CA.linkParams();
+
+  var S = null;              // latest full state from the server
+  var version = 0;
+  var pollTimer = null;
+  var failures = 0;
+  var seenOpenLots = {};     // lot ids this browser saw while bidding was open (only those get the SOLD moment)
+  var shownResults = {};
+  var lastTopKey = '';
+  var rosterCounts = {};
+  var bidding = false;
+
+  function fail(message) {
+    var box = $('#load-error');
+    box.textContent = message;
+    box.hidden = false;
+  }
+
+  if (!params.id || !params.key) {
+    fail('This page needs your private auction link. Ask the organiser for it, or open it from Past auctions.');
+    return;
+  }
+
+  // ------------------------------------------------------------ polling
+
+  function pollDelay() {
+    if (document.hidden) return 6000;
+    if (!S) return 2000;
+    var status = S.auction.status;
+    if (status === 'finished') return 0;
+    if (status === 'setup' || status === 'paused') return 3000;
+    if (S.lot && S.lot.status === 'open') return 1200;
+    return 1500;
+  }
+
+  function schedule(delay) {
+    clearTimeout(pollTimer);
+    if (delay === undefined) delay = pollDelay();
+    if (delay > 0) pollTimer = setTimeout(poll, delay);
+  }
+
+  function poll() {
+    CA.api('state', { id: params.id, key: params.key, query: { v: version } }).then(function (data) {
+      failures = 0;
+      setOffline(false);
+      if (data.changed) apply(data);
+      schedule();
+    }).catch(function (error) {
+      if (error.status === 403 || error.status === 404) {
+        fail(error.message);
+        $('#room').hidden = true;
+        return;
+      }
+      failures++;
+      setOffline(true);
+      schedule(Math.min(15000, 1500 * Math.pow(1.6, failures)));
+    });
+  }
+
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) schedule(50); });
+
+  // ------------------------------------------------------------ helpers
+
+  function captain(id) {
+    if (!S || id === null || id === undefined) return null;
+    for (var i = 0; i < S.captains.length; i++) if (S.captains[i].id === id) return S.captains[i];
+    return null;
+  }
+  function me() { return S && S.me.role === 'captain' ? captain(S.me.captain_id) : null; }
+  function isOrganiser() { return S && S.me.role === 'organiser'; }
+  function teamStyle(c) { return c ? { '--team': c.color } : null; }
+  function settings() { return S.auction.settings; }
+
+  function remaining() {
+    var lot = S.lot;
+    if (S.auction.status === 'paused') return S.auction.paused_remaining_ms || 0;
+    if (lot && lot.status === 'open') return Math.max(0, lot.ends_at - CA.serverNow());
+    if (S.auction.next_lot_at) return Math.max(0, S.auction.next_lot_at - CA.serverNow());
+    return 0;
+  }
+
+  function lotTotalMs() {
+    var lot = S.lot, st = settings();
+    if (!lot) return 1;
+    if (lot.mode === 'sealed') return st.sealed_seconds * 1000;
+    return (lot.top_bid === null ? st.opening_seconds : Math.max(st.reset_seconds, 1)) * 1000;
+  }
+
+  function setOffline(off) {
+    var pill = $('#offline-pill');
+    if (pill) pill.hidden = !off;
+  }
+
+  // ------------------------------------------------------------ apply a new state
+
+  function apply(data) {
+    var first = S === null;
+    S = data;
+    version = data.version;
+
+    if (S.auction.status === 'setup' && isOrganiser()) {
+      location.replace(CA.link('setup.php', params.id, params.key));
+      return;
+    }
+    if (first) {
+      var mine = me();
+      CA.remember({ id: params.id, key: params.key, role: S.me.role, title: S.auction.title, captain: mine ? mine.name : null });
+      document.title = S.auction.title + ' · Captain Auction';
+      $('#room').hidden = false;
+    }
+
+    if (S.lot && S.lot.status === 'open') seenOpenLots[S.lot.id] = true;
+
+    renderHead();
+    renderOrgBar();
+    if (S.auction.status === 'finished') {
+      renderFinished();
+    } else {
+      $('#room-live').hidden = false;
+      $('#room-finished').hidden = true;
+      renderStage();
+      renderBid();
+      renderTeams($('#teams'), true);
+      renderFeed();
+    }
+    maybeShowResult();
+  }
+
+  // ------------------------------------------------------------ header
+
+  function renderHead() {
+    $('#room-title').textContent = S.auction.title;
+    var meta = CA.clear($('#room-meta'));
+    var status = S.auction.status;
+    if (status === 'live') meta.appendChild(el('span.pill.pill-live', 'Live'));
+    if (status === 'paused') meta.appendChild(el('span.pill.pill-warn', 'Paused'));
+    if (status === 'finished') meta.appendChild(el('span.pill.pill-good', 'Finished'));
+    if (status === 'setup') meta.appendChild(el('span.pill', 'Not started'));
+    meta.appendChild(el('span.pill', S.auction.mode === 'sealed' ? 'Sealed bids' : 'Live bidding'));
+    if (status !== 'setup') meta.appendChild(el('span.pill', 'Round ' + S.auction.round));
+    meta.appendChild(el('span.pill.pill-warn#offline-pill', { hidden: true }, 'Reconnecting...'));
+
+    var actions = CA.clear($('#room-actions'));
+    var mine = me();
+    if (mine) {
+      actions.appendChild(el('span.pill.pill-accent', { style: teamStyle(mine) }, el('span.swatch', { style: teamStyle(mine) }), ' ' + mine.name));
+    } else if (isOrganiser()) {
+      actions.appendChild(el('span.pill.pill-warn', 'Organiser'));
+    }
+  }
+
+  // ------------------------------------------------------------ organiser controls
+
+  function renderOrgBar() {
+    var bar = $('#org-bar');
+    var running = S.auction.status === 'live' || S.auction.status === 'paused';
+    bar.hidden = !isOrganiser() || !running;
+    if (bar.hidden) { $('#links-card').hidden = true; return; }
+    var lotOpen = S.lot && S.lot.status === 'open';
+    var paused = S.auction.status === 'paused';
+    var anySold = S.captains.some(function (c) { return c.roster.some(function (p) { return !p.free; }); });
+    $('[data-op="pause"]', bar).hidden = paused;
+    $('[data-op="resume"]', bar).hidden = !paused;
+    $('[data-op="sell"]', bar).disabled = !lotOpen;
+    $('[data-op="skip"]', bar).disabled = !lotOpen;
+    $('[data-op="undo"]', bar).disabled = !anySold;
+  }
+
+  var CONFIRM = {
+    sell: 'Close bidding now? The player goes to the current top bid (or back to the queue if nobody bid).',
+    skip: 'Send this player to the back of the queue? Any bids on them are dropped.',
+    undo: 'Undo the most recent sale? The tokens are refunded and that player comes up again next.',
+    finish: 'Finish the auction now? Players still waiting are handed out free to teams with open spots, the rest stay undrafted. This cannot be undone.'
+  };
+
+  $$('#org-bar [data-op]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      var op = button.getAttribute('data-op');
+      if (CONFIRM[op] && !window.confirm(CONFIRM[op])) return;
+      CA.busy(button, CA.api('control', { id: params.id, key: params.key, body: { op: op } }).then(function (data) {
+        apply(data);
+        schedule();
+      })).catch(function (error) { CA.toast(error.message, 'bad'); });
+    });
+  });
+
+  $('#links-btn').addEventListener('click', function () {
+    var card = $('#links-card');
+    card.hidden = !card.hidden;
+    if (card.hidden) return;
+    var list = CA.clear($('#link-list'));
+    S.captains.forEach(function (c) {
+      if (!c.key) return;
+      var url = CA.link('room.php', params.id, c.key);
+      list.appendChild(el('div.link-row',
+        el('div.who', el('span.swatch', { style: teamStyle(c) }), el('span', c.name)),
+        el('div.url', { title: url }, url),
+        el('button.btn.btn-sm', { type: 'button', onclick: function () { CA.copy(url, c.name + "'s link"); } }, CA.svg(CA.icons.copy, 16), ' Copy')));
+    });
+  });
+  $('#links-close').addEventListener('click', function () { $('#links-card').hidden = true; });
+
+  // ------------------------------------------------------------ stage (current player / waiting)
+
+  var R = 54, CIRC = 2 * Math.PI * R;
+
+  function clockNode() {
+    var ns = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 120 120');
+    svg.setAttribute('aria-hidden', 'true');
+    [['track', CIRC], ['ring', CIRC]].forEach(function (item) {
+      var c = document.createElementNS(ns, 'circle');
+      c.setAttribute('cx', '60'); c.setAttribute('cy', '60'); c.setAttribute('r', String(R));
+      c.setAttribute('fill', 'none'); c.setAttribute('stroke-width', '9');
+      c.setAttribute('class', item[0]);
+      if (item[0] === 'ring') { c.setAttribute('stroke-dasharray', String(CIRC)); c.setAttribute('stroke-dashoffset', '0'); }
+      svg.appendChild(c);
+    });
+    return el('div.clock#clock', svg, el('div.clock-num', el('div', el('span#clock-secs', '--'), el('small', 'SEC'))));
+  }
+
+  function renderStage() {
+    var stage = CA.clear($('#stage'));
+    var lot = S.lot;
+    var status = S.auction.status;
+
+    if (status === 'setup') {
+      stage.appendChild(el('div.waiting', el('h2', 'Waiting for the organiser'), el('p', 'The auction has not started yet. This page updates by itself.')));
+      return;
+    }
+
+    if (lot && lot.status === 'open') {
+      var info = el('div',
+        el('div.player-lot', 'Player ' + lot.no + (S.auction.round > 1 ? ' · Round ' + S.auction.round : '')),
+        el('h2.player-name', lot.player.name),
+        lot.player.fields.length ? el('dl.player-fields', lot.player.fields.map(function (f) {
+          return el('div.player-field', el('dt', f[0]), el('dd', f[1]));
+        })) : null);
+      stage.appendChild(el('div.stage-grid', info, clockNode()));
+
+      if (lot.mode === 'live') {
+        var top = captain(lot.top_captain);
+        var mine = me();
+        var box = el('div.top-bid#top-bid', { style: teamStyle(top) },
+          el('div', el('div.tiny.muted', top ? 'Top bid' : 'Opening bid'),
+            el('div.top-bid-amount', CA.num(top ? lot.top_bid : settings().min_bid), el('small', 'tokens'))),
+          top ? el('div.top-bid-who', el('span.swatch', { style: teamStyle(top) }), el('span', top.team), el('span.muted.small', '(' + top.name + ')'))
+              : el('div.muted', 'No bids yet. Minimum ' + CA.num(settings().min_bid) + '.'));
+        if (top && mine && top.id === mine.id) box.classList.add('mine');
+        var topKey = lot.id + ':' + lot.top_bid;
+        if (lastTopKey && lastTopKey !== topKey && top) box.classList.add('bump');
+        lastTopKey = topKey;
+        stage.appendChild(box);
+      } else {
+        var eligible = S.captains.filter(function (c) { return c.roster.length < settings().team_size; });
+        stage.appendChild(el('div.top-bid',
+          el('div', el('div.tiny.muted', 'Sealed bids'), el('div.top-bid-amount', lot.decided.length + ' / ' + eligible.length, el('small', 'decided'))),
+          el('div.sealed-status', eligible.map(function (c) {
+            var chip = el('span.sealed-chip', { style: teamStyle(c) }, el('i'), c.name);
+            if (lot.decided.indexOf(c.id) >= 0) chip.classList.add('done');
+            return chip;
+          }))));
+      }
+      tick();
+      return;
+    }
+
+    // Between players
+    var waitingTitle = 'Next player coming up';
+    var sub = S.counts.queued + ' players waiting in this round.';
+    if (status === 'paused') { waitingTitle = 'Paused'; sub = 'The organiser paused the auction. It will carry on from here.'; }
+    else if (!lot) { waitingTitle = 'Get ready'; sub = 'Players come up in a random order. ' + S.counts.total + ' players in the pool.'; }
+    stage.appendChild(el('div.waiting',
+      el('p.eyebrow', status === 'paused' ? 'On hold' : 'Up next'),
+      el('h2', waitingTitle),
+      el('p', sub),
+      status === 'paused' ? null : el('div.big-count#next-count', '')));
+    tick();
+  }
+
+  // ------------------------------------------------------------ countdown (runs locally between polls)
+
+  var forcedPollFor = null;
+  function tick() {
+    if (!S || S.auction.status === 'finished') return;
+    var ms = remaining();
+    var secs = Math.ceil(ms / 1000);
+    var lot = S.lot;
+    var clock = $('#clock');
+    if (clock && lot && lot.status === 'open') {
+      var fraction = Math.max(0, Math.min(1, ms / lotTotalMs()));
+      $('#clock-secs').textContent = S.auction.status === 'paused' ? '||' : String(secs);
+      $('.ring', clock).setAttribute('stroke-dashoffset', String(CIRC * (1 - fraction)));
+      clock.classList.toggle('hurry', secs <= 10 && secs > 3);
+      clock.classList.toggle('last', secs <= 3 && S.auction.status !== 'paused');
+    }
+    var next = $('#next-count');
+    if (next) next.textContent = ms > 0 ? String(secs) : '...';
+    // When the clock runs out, ask the server straight away instead of waiting for the next poll.
+    var key = (lot ? lot.id + lot.status : 'n') + ':' + S.auction.next_lot_at;
+    if (S.auction.status === 'live' && ms <= 0 && forcedPollFor !== key) {
+      forcedPollFor = key;
+      schedule(250);
+    }
+  }
+  setInterval(tick, 200);
+
+  // ------------------------------------------------------------ bidding
+
+  function renderBid() {
+    var card = $('#bid-card');
+    var mine = me();
+    var lot = S.lot;
+    if (!mine || !lot || lot.status !== 'open' || S.auction.status !== 'live') {
+      card.hidden = true;
+      CA.clear(card);
+      return;
+    }
+    var st = settings();
+    var full = mine.roster.length >= st.team_size;
+    // Keep what the captain is typing if the card is re-rendered by a poll.
+    var typing = $('#bid-amount', card);
+    var typed = typing && document.activeElement === typing ? typing.value : null;
+    CA.clear(card);
+    card.hidden = false;
+
+    var header = el('div.card-head',
+      el('h2.section-title', lot.mode === 'sealed' ? 'Your sealed bid' : 'Place a bid'),
+      el('span.small.muted', 'You have ', el('b', CA.num(mine.tokens)), ' tokens · ' + mine.roster.length + '/' + st.team_size + ' players'));
+    card.appendChild(header);
+
+    if (full) {
+      card.appendChild(el('p.muted', 'Your team is full. Sit back and watch the rest of the draft.'));
+      return;
+    }
+
+    var status = el('div.bid-status#bid-status');
+    var input = el('input.input.input-lg#bid-amount', { type: 'number', inputmode: 'numeric', min: st.min_bid, max: mine.tokens, step: 1, 'aria-label': 'Bid amount' });
+
+    if (lot.mode === 'live') {
+      var holding = lot.top_captain === mine.id;
+      var required = lot.top_bid === null ? st.min_bid : lot.top_bid + st.increment;
+      var quick = [required, required + st.increment, required + st.increment * 4];
+      card.appendChild(el('div.bid-panel',
+        el('div.bid-quick', quick.map(function (amount, i) {
+          return el('button.btn' + (i === 0 ? '.btn-primary' : ''), {
+            type: 'button', disabled: holding || amount > mine.tokens || bidding,
+            onclick: function () { placeBid(amount); }
+          }, CA.num(amount));
+        })),
+        el('div.bid-custom', input, el('button.btn.btn-lg', { type: 'button', disabled: holding || bidding, onclick: function () { placeBid(parseInt(input.value, 10)); } }, 'Bid')),
+        status));
+      input.placeholder = required > mine.tokens ? 'Not enough tokens' : 'Custom (' + CA.num(required) + '+)';
+      if (holding) setStatus('You hold the top bid.', 'good');
+      else if (required > mine.tokens) setStatus('The next bid (' + CA.num(required) + ') is more than you have left.', 'bad');
+      input.addEventListener('keydown', function (e) { if (e.key === 'Enter') placeBid(parseInt(input.value, 10)); });
+    } else {
+      var passed = lot.my_passed;
+      var myBid = lot.my_bid;
+      input.placeholder = 'Amount (' + CA.num(st.min_bid) + ' to ' + CA.num(mine.tokens) + ')';
+      card.appendChild(el('div.bid-panel',
+        el('div.bid-custom', input, el('button.btn.btn-primary.btn-lg', { type: 'button', disabled: bidding, onclick: function () { placeSealed(parseInt(input.value, 10), false); } }, myBid !== null && myBid !== undefined ? 'Change bid' : 'Bid')),
+        el('button.btn.btn-ghost', { type: 'button', disabled: bidding || passed, onclick: function () { placeSealed(null, true); } }, passed ? 'You passed' : 'Pass on this player'),
+        status));
+      if (myBid !== null && myBid !== undefined) setStatus('Your hidden bid: ' + CA.num(myBid) + ' tokens. You can change it until the clock runs out.', 'good');
+      else if (passed) setStatus('You passed. You can still bid until the clock runs out.', '');
+      else setStatus('Nobody sees your amount until the reveal. Highest bid wins; a tie goes to whoever bid first.', '');
+      input.addEventListener('keydown', function (e) { if (e.key === 'Enter') placeSealed(parseInt(input.value, 10), false); });
+    }
+    if (typed !== null) { input.value = typed; input.focus(); }
+
+    function setStatus(text, kind) { status.textContent = text; status.className = 'bid-status' + (kind ? ' ' + kind : ''); }
+  }
+
+  function bidError(message) {
+    var status = $('#bid-status');
+    if (status) { status.textContent = message; status.className = 'bid-status bad'; }
+    CA.toast(message, 'bad');
+  }
+
+  function placeBid(amount) {
+    if (!(amount > 0)) { bidError('Enter a whole number of tokens.'); return; }
+    bidding = true;
+    CA.api('bid', { id: params.id, key: params.key, body: { amount: amount } }).then(function (data) {
+      bidding = false;
+      apply(data);
+      schedule();
+    }).catch(function (error) {
+      bidding = false;
+      bidError(error.message);
+      schedule(100);
+    });
+  }
+
+  function placeSealed(amount, pass) {
+    if (!pass && !(amount > 0)) { bidError('Enter a whole number of tokens.'); return; }
+    bidding = true;
+    CA.api('sealed', { id: params.id, key: params.key, body: pass ? { pass: true } : { amount: amount } }).then(function (data) {
+      bidding = false;
+      CA.toast(pass ? 'You passed' : 'Sealed bid saved', 'good');
+      apply(data);
+      schedule();
+    }).catch(function (error) {
+      bidding = false;
+      bidError(error.message);
+      schedule(100);
+    });
+  }
+
+  // ------------------------------------------------------------ teams
+
+  function renderTeams(container, live) {
+    CA.clear(container);
+    var st = settings();
+    var mine = me();
+    S.captains.forEach(function (c) {
+      var list = el('ul.roster');
+      c.roster.forEach(function (p) {
+        var item = el('li', el('span', p.name), el('span.price', p.free ? 'free' : CA.num(p.price)));
+        if (live && rosterCounts[c.id] !== undefined && c.roster.length > rosterCounts[c.id] && p === c.roster[c.roster.length - 1]) item.classList.add('fresh');
+        list.appendChild(item);
+      });
+      for (var i = c.roster.length; i < st.team_size; i++) list.appendChild(el('li.slot', el('span', 'Open slot')));
+      rosterCounts[c.id] = c.roster.length;
+      var spent = st.start_tokens - c.tokens;
+      var team = el('div.team', { style: teamStyle(c) },
+        el('div.team-head',
+          el('div.grow', el('div.team-name', c.team), el('div.team-captain', c.name)),
+          el('div.team-tokens', CA.num(c.tokens), el('small', live ? 'TOKENS LEFT' : 'SPENT ' + CA.num(spent)))),
+        el('div.team-bar', el('i', { style: { width: Math.max(0, Math.min(100, c.tokens / st.start_tokens * 100)) + '%' } })),
+        list);
+      if (mine && mine.id === c.id) team.classList.add('me');
+      container.appendChild(team);
+    });
+    var left = $('#pool-left');
+    if (left && S.counts) left.textContent = S.counts.drafted + ' drafted · ' + (S.counts.queued + S.counts.unsold) + ' to go';
+  }
+
+  // ------------------------------------------------------------ feed
+
+  function eventText(e) {
+    var c = captain(e.captain);
+    var who = c ? c.name : 'Someone';
+    var team = c ? c.team : '';
+    switch (e.type) {
+      case 'start': return 'Auction started: ' + (e.note || '');
+      case 'bid': return who + ' bid ' + CA.num(e.amount) + ' on ' + e.player;
+      case 'sealed': return who + ' locked in a sealed bid on ' + e.player;
+      case 'pass': return who + ' passed on ' + e.player;
+      case 'sold': return e.player + ' joins ' + team + ' for ' + CA.num(e.amount);
+      case 'unsold': return e.player + ' got no bids and goes to the back of the queue';
+      case 'skip': return e.player + ' was skipped to the back of the queue';
+      case 'pause': return 'Auction paused';
+      case 'resume': return 'Auction resumed';
+      case 'undo': return 'Sale of ' + e.player + ' was undone' + (e.amount ? ', ' + CA.num(e.amount) + ' tokens back to ' + team : '');
+      case 'free': return e.player + ' joins ' + team + ' for free';
+      case 'undrafted': return e.player + ' was not drafted';
+      case 'round': return e.note || ('Round ' + e.round + ' begins');
+      case 'finish': return e.note || 'Auction finished';
+      default: return e.note || e.type;
+    }
+  }
+
+  function renderFeed() {
+    var feed = CA.clear($('#feed'));
+    S.feed.forEach(function (e) {
+      var c = captain(e.captain);
+      var cls = e.type === 'sold' || e.type === 'free' ? 'li.sold' : (['start', 'pause', 'resume', 'round', 'finish', 'skip', 'unsold', 'undo', 'undrafted'].indexOf(e.type) >= 0 ? 'li.sys' : 'li');
+      feed.appendChild(el(cls, { style: teamStyle(c) }, el('span.dot'), el('span', eventText(e)), el('span.when', CA.timeOfDay(e.at))));
+    });
+    if (!S.feed.length) feed.appendChild(el('li.sys', 'Nothing yet.'));
+  }
+
+  // ------------------------------------------------------------ SOLD moment
+
+  var overlayTimer = null;
+  function maybeShowResult() {
+    var lot = S.lot;
+    if (!lot || lot.status === 'open' || !seenOpenLots[lot.id] || shownResults[lot.id]) return;
+    if (lot.status !== 'sold' && lot.status !== 'unsold') return;
+    shownResults[lot.id] = true;
+    var winner = lot.status === 'sold' ? captain(lot.top_captain) : null;
+    var overlay = CA.clear($('#sold-overlay'));
+    var card = el('div.sold-card', { style: teamStyle(winner), role: 'alert' });
+    if (winner) {
+      card.appendChild(el('div.sold-word', 'Sold!'));
+      card.appendChild(el('div.sold-player', lot.player.name));
+      card.appendChild(el('div.sold-detail', 'to ', el('b', winner.team), ' for ' + CA.num(lot.top_bid) + ' tokens'));
+    } else {
+      card.classList.add('unsold');
+      card.appendChild(el('div.sold-word', 'No sale'));
+      card.appendChild(el('div.sold-player', lot.player.name));
+      card.appendChild(el('div.sold-detail', 'Back of the queue for another round.'));
+    }
+    if (lot.mode === 'sealed' && lot.bids && lot.bids.length) {
+      card.appendChild(el('ul.feed.mt-3', lot.bids.map(function (b) {
+        var c = captain(b.captain);
+        return el('li', { style: teamStyle(c) }, el('span.dot'), el('span', c ? c.name : '?'), el('span.when', CA.num(b.amount)));
+      })));
+    }
+    if (winner && document.documentElement.getAttribute('data-theme') !== 'light') card.appendChild(confetti(winner.color));
+    overlay.appendChild(card);
+    overlay.hidden = false;
+    clearTimeout(overlayTimer);
+    var hold = Math.max(2200, Math.min(4500, settings().intermission_seconds * 1000 - 500));
+    overlayTimer = setTimeout(function () { overlay.hidden = true; }, lot.mode === 'sealed' ? hold + 1000 : hold);
+  }
+  $('#sold-overlay').addEventListener('click', function () { this.hidden = true; });
+
+  function confetti(color) {
+    var box = el('div.confetti', { 'aria-hidden': 'true' });
+    var colors = [color, color, 'var(--ink)', 'var(--warn)', 'var(--accent-2)', 'var(--accent)'];
+    for (var i = 0; i < 46; i++) {
+      box.appendChild(el('i', { style: {
+        left: Math.random() * 100 + '%',
+        '--c': colors[i % colors.length],
+        '--d': (1.4 + Math.random() * 1.6).toFixed(2) + 's',
+        'animation-delay': (Math.random() * 0.4).toFixed(2) + 's'
+      } }));
+    }
+    return box;
+  }
+
+  // ------------------------------------------------------------ finished
+
+  function renderFinished() {
+    $('#room-live').hidden = true;
+    $('#room-finished').hidden = false;
+    $('#bid-card').hidden = true;
+    $('#finish-title').textContent = S.auction.title;
+    var spent = S.captains.reduce(function (sum, c) { return sum + (settings().start_tokens - c.tokens); }, 0);
+    $('#finish-sub').textContent = S.counts.drafted + ' players drafted to ' + S.captains.length + ' teams · ' + CA.num(spent) + ' tokens spent' + (S.counts.undrafted ? ' · ' + S.counts.undrafted + ' undrafted' : '');
+    var actions = CA.clear($('#finish-actions'));
+    actions.appendChild(el('a.btn.btn-primary', { href: CA.link('results.php', params.id, params.key) }, CA.svg(CA.icons.download, 16), ' Full results and downloads'));
+    actions.appendChild(el('a.btn', { href: 'history.php' }, 'Past auctions'));
+    renderTeams($('#final-teams'), false);
+  }
+
+  poll();
+})();

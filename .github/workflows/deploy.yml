@@ -1,0 +1,138 @@
+name: Test and deploy
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+# One deploy at a time; a newer push waits for the running one instead of overlapping it.
+concurrency:
+  group: deploy-infinityfree
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      # Same engine family as the host, so the schema and auction engine are proven before they ship.
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "1"
+          MARIADB_DATABASE: auction_test
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: No config, env or key files in the repo
+        run: bash deploy/check_no_secrets.sh
+
+      - name: PHP syntax check
+        run: |
+          php -v | head -1
+          find htdocs deploy tests -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
+
+      - name: JavaScript syntax check
+        run: for f in htdocs/assets/js/*.js; do node --check "$f"; done
+
+      - name: Engine tests
+        run: php tests/engine_test.php
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      # A fresh checkout stamps every file "now", which would re-send the whole site each deploy.
+      # Each tracked file gets its last commit's time, so only changed files are uploaded.
+      - name: Give files their commit times
+        run: |
+          git ls-files -z htdocs | while IFS= read -r -d '' f; do
+            touch -d "@$(git log -1 --format=%ct -- "$f")" "$f"
+          done
+
+      - name: Write production config.php from secrets
+        env:
+          BASE_URL: ${{ secrets.BASE_URL }}
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASS: ${{ secrets.DB_PASS }}
+        # Its time comes from its content, so it is only uploaded when a setting changes.
+        run: |
+          php deploy/make_config.php
+          touch -d "@$(( 1600000000 + 0x$(sha256sum htdocs/app/config.php | cut -c1-6) ))" htdocs/app/config.php
+
+      - name: Upload htdocs via FTP (lftp mirror)
+        env:
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_USER: ${{ secrets.FTP_USER }}
+          FTP_PASS: ${{ secrets.FTP_PASS }}
+          BASE_URL: ${{ secrets.BASE_URL }}
+        # The host serves each domain from /<domain>/htdocs, NOT the account's top-level /htdocs.
+        # The target folder is pinned to this site's domain: the FTP account also hosts other sites, so a
+        # wrong BASE_URL must never be able to point the upload at another site's folder.
+        # The folder must already exist (the host creates it with the domain); the upload refuses to create one.
+        # No --delete: it would wipe files the host places there and the app's storage files.
+        # The host's placeholder index2.html is served ahead of index.php, so it is removed by name.
+        # --no-perms: the host refuses chmod. xfer:use-temp-file: a broken transfer leaves the old file intact.
+        run: |
+          sudo apt-get install -y lftp > /dev/null
+          EXPECTED_HOST="auction.gamer.free"
+          SITE_HOST="${BASE_URL#*://}"; SITE_HOST="${SITE_HOST%%/*}"; SITE_HOST="${SITE_HOST%%:*}"
+          if [ "$SITE_HOST" != "$EXPECTED_HOST" ]; then
+            echo "Refusing to deploy: BASE_URL host is '$SITE_HOST', expected '$EXPECTED_HOST'."
+            exit 1
+          fi
+          REMOTE_DIR="/$EXPECTED_HOST/htdocs"
+          echo "Uploading to $REMOTE_DIR"
+          if ! timeout 60 lftp -c "
+            set ftp:ssl-allow no; set ftp:passive-mode yes; set ftp:use-feat no;
+            open -u '$FTP_USER','$FTP_PASS' '$FTP_HOST';
+            cd $REMOTE_DIR;
+          "; then
+            echo "Refusing to deploy: $REMOTE_DIR does not exist on the server. Check the domain in the hosting panel."
+            exit 1
+          fi
+          for attempt in 1 2 3; do
+            echo "=== Deploy attempt $attempt ==="
+            if timeout 240 lftp -c "
+              set ftp:ssl-allow no;
+              set net:timeout 60;
+              set net:max-retries 3;
+              set net:reconnect-interval-base 5;
+              set ftp:passive-mode yes;
+              set ftp:use-site-chmod no;
+              set ftp:use-feat no;
+              set xfer:use-temp-file yes;
+              open -u '$FTP_USER','$FTP_PASS' '$FTP_HOST';
+              rm -f $REMOTE_DIR/index2.html;
+              mirror -R --no-perms --parallel=2 --verbose htdocs/ $REMOTE_DIR/;
+            "; then
+              echo "Deploy finished."
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "Deploy failed after 3 attempts."
+          exit 1
+
+      # An upload can report success and still leave a file empty on the server.
+      # Every file this push changed is downloaded back and compared.
+      - name: Check every changed file arrived whole
+        env:
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_USER: ${{ secrets.FTP_USER }}
+          FTP_PASS: ${{ secrets.FTP_PASS }}
+          BASE_URL: ${{ secrets.BASE_URL }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          export REMOTE_DIR="/auction.gamer.free/htdocs"
+          bash deploy/check_upload.sh "$BEFORE"

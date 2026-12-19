@@ -1,0 +1,233 @@
+/* Shared helpers. Everything the pages render goes through el()/textContent, never innerHTML. */
+(function () {
+  'use strict';
+
+  var CA = {};
+
+  /** Build an element: el('div.card#id', {attrs}, children...). Text children are always escaped. */
+  CA.el = function (spec, attrs) {
+    var match = /^([a-z0-9]+)?((?:[.#][\w-]+)*)$/i.exec(spec) || [];
+    var node = document.createElement(match[1] || 'div');
+    (match[2] || '').replace(/([.#])([\w-]+)/g, function (_, kind, name) {
+      if (kind === '.') node.classList.add(name); else node.id = name;
+    });
+    var start = 1;
+    if (attrs && typeof attrs === 'object' && !(attrs instanceof Node) && !Array.isArray(attrs)) {
+      start = 2;
+      Object.keys(attrs).forEach(function (key) {
+        var value = attrs[key];
+        if (value === null || value === undefined || value === false) return;
+        if (key === 'text') node.textContent = String(value);
+        else if (key === 'style' && typeof value === 'object') {
+          Object.keys(value).forEach(function (prop) { node.style.setProperty(prop, value[prop]); });
+        } else if (key.slice(0, 2) === 'on' && typeof value === 'function') node.addEventListener(key.slice(2), value);
+        else if (value === true) node.setAttribute(key, '');
+        else node.setAttribute(key, String(value));
+      });
+    }
+    for (var i = start; i < arguments.length; i++) CA.append(node, arguments[i]);
+    return node;
+  };
+
+  CA.append = function (node, child) {
+    if (child === null || child === undefined || child === false) return;
+    if (Array.isArray(child)) { child.forEach(function (c) { CA.append(node, c); }); return; }
+    node.appendChild(child instanceof Node ? child : document.createTextNode(String(child)));
+  };
+
+  CA.clear = function (node) { while (node.firstChild) node.removeChild(node.firstChild); return node; };
+  CA.$ = function (selector, root) { return (root || document).querySelector(selector); };
+  CA.$$ = function (selector, root) { return Array.prototype.slice.call((root || document).querySelectorAll(selector)); };
+
+  CA.svg = function (path, size) {
+    var ns = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', size || 18);
+    svg.setAttribute('height', size || 18);
+    svg.setAttribute('aria-hidden', 'true');
+    var p = document.createElementNS(ns, 'path');
+    p.setAttribute('d', path);
+    p.setAttribute('fill', 'currentColor');
+    svg.appendChild(p);
+    return svg;
+  };
+
+  CA.icons = {
+    copy: 'M8 3h10a3 3 0 0 1 3 3v10h-2V6a1 1 0 0 0-1-1H8zM5 7h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zm0 2v10h10V9z',
+    upload: 'M12 3l5 5-1.4 1.4L13 6.8V16h-2V6.8L8.4 9.4 7 8zM4 18h16v2H4z',
+    trash: 'M9 3h6l1 2h4v2H4V5h4zm-3 6h12l-1 12H7z',
+    play: 'M7 4l13 8-13 8z',
+    pause: 'M6 4h4v16H6zm8 0h4v16h-4z',
+    download: 'M11 3h2v9.2l3.6-3.6L18 10l-6 6-6-6 1.4-1.4L11 12.2zM4 18h16v2H4z',
+    plus: 'M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z',
+    open: 'M14 3h7v7h-2V6.4l-8.3 8.3-1.4-1.4L17.6 5H14zM5 5h6v2H5v12h12v-6h2v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z'
+  };
+
+  // ------------------------------------------------------------ numbers and time
+
+  CA.num = function (n) { return Number(n || 0).toLocaleString(); };
+
+  CA.clockOffset = 0; // server time minus browser time, refreshed from every API response
+  CA.serverNow = function () { return Date.now() + CA.clockOffset; };
+  CA.noteServerTime = function (now) {
+    if (typeof now !== 'number') return;
+    var offset = now - Date.now();
+    // Smooth small jitters, jump on big corrections.
+    CA.clockOffset = Math.abs(offset - CA.clockOffset) > 1500 ? offset : Math.round(CA.clockOffset * 0.7 + offset * 0.3);
+  };
+
+  CA.timeOfDay = function (ms) {
+    return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  };
+  CA.dateTime = function (ms) {
+    if (!ms) return '';
+    return new Date(ms).toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  };
+
+  // ------------------------------------------------------------ links and keys
+
+  /** Auction id from ?a= and key from the #fragment (the fragment never reaches server logs). */
+  CA.linkParams = function () {
+    var id = (new URLSearchParams(location.search).get('a') || '').replace(/[^A-Za-z0-9]/g, '');
+    var key = location.hash.replace(/^#/, '').replace(/[^A-Za-z0-9]/g, '');
+    return { id: id, key: key };
+  };
+
+  CA.baseUrl = function () {
+    return location.origin + location.pathname.replace(/[^/]*$/, '');
+  };
+  CA.link = function (page, id, key) {
+    return CA.baseUrl() + page + '?a=' + encodeURIComponent(id) + (key ? '#' + key : '');
+  };
+
+  /** Pull ?a= and #key out of any pasted Captain Auction link. */
+  CA.parseLink = function (text) {
+    try {
+      var url = new URL(String(text).trim(), location.href);
+      var id = (url.searchParams.get('a') || '').replace(/[^A-Za-z0-9]/g, '');
+      var key = url.hash.replace(/^#/, '').replace(/[^A-Za-z0-9]/g, '');
+      if (id && key) return { id: id, key: key };
+    } catch (e) {}
+    return null;
+  };
+
+  // ------------------------------------------------------------ API
+
+  CA.api = function (action, options) {
+    options = options || {};
+    var query = '?action=' + encodeURIComponent(action);
+    if (options.id) query += '&a=' + encodeURIComponent(options.id);
+    if (options.query) Object.keys(options.query).forEach(function (k) { query += '&' + k + '=' + encodeURIComponent(options.query[k]); });
+    var init = { method: options.body !== undefined ? 'POST' : 'GET', headers: { 'Accept': 'application/json' }, cache: 'no-store', credentials: 'omit' };
+    if (options.key) init.headers['X-Auction-Key'] = options.key;
+    if (options.body !== undefined) {
+      init.headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify(options.body);
+    }
+    return fetch('api.php' + query, init).then(function (response) {
+      return response.text().then(function (text) {
+        var data = null;
+        try { data = JSON.parse(text); } catch (e) {}
+        if (!data) {
+          // Hosting sometimes answers with an HTML page (rate limit or security check).
+          var err = new Error('The server did not answer properly. Reload the page and try again.');
+          err.status = response.status;
+          throw err;
+        }
+        if (typeof data.now === 'number') CA.noteServerTime(data.now);
+        if (!response.ok || data.ok === false) {
+          var error = new Error(data.error || 'Something went wrong.');
+          error.status = response.status;
+          throw error;
+        }
+        return data;
+      });
+    });
+  };
+
+  // ------------------------------------------------------------ saved auctions (this browser only)
+
+  var STORE = 'ca.auctions';
+  CA.saved = function () {
+    try {
+      var list = JSON.parse(localStorage.getItem(STORE) || '[]');
+      return Array.isArray(list) ? list.filter(function (x) { return x && x.id && x.key; }) : [];
+    } catch (e) { return []; }
+  };
+  CA.remember = function (entry) {
+    var list = CA.saved().filter(function (x) { return !(x.id === entry.id && x.key === entry.key); });
+    var previous = CA.saved().filter(function (x) { return x.id === entry.id && x.key === entry.key; })[0] || {};
+    var merged = Object.assign({}, previous, entry, { seen: Date.now() });
+    list.unshift(merged);
+    try { localStorage.setItem(STORE, JSON.stringify(list.slice(0, 100))); } catch (e) {}
+  };
+  CA.forget = function (id, key) {
+    var list = CA.saved().filter(function (x) { return !(x.id === id && x.key === key); });
+    try { localStorage.setItem(STORE, JSON.stringify(list)); } catch (e) {}
+  };
+
+  // ------------------------------------------------------------ feedback
+
+  CA.toast = function (message, kind) {
+    var box = document.getElementById('toasts');
+    if (!box) return;
+    var node = CA.el('div.toast', { role: 'status' }, message);
+    if (kind) node.classList.add(kind);
+    box.appendChild(node);
+    setTimeout(function () { node.style.opacity = '0'; node.style.transition = 'opacity .3s'; }, 3200);
+    setTimeout(function () { node.remove(); }, 3600);
+  };
+
+  CA.copy = function (text, label) {
+    function done() { CA.toast((label || 'Link') + ' copied', 'good'); }
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(done, fallback);
+    } else {
+      fallback();
+    }
+    function fallback() {
+      var area = CA.el('textarea', { style: { position: 'fixed', opacity: '0' } });
+      area.value = text;
+      document.body.appendChild(area);
+      area.select();
+      try { document.execCommand('copy'); done(); } catch (e) { CA.toast('Copy failed. Select the link and copy it by hand.', 'bad'); }
+      area.remove();
+    }
+  };
+
+  /** Disable a button while a promise runs. */
+  CA.busy = function (button, promise) {
+    if (button) button.disabled = true;
+    return promise.finally(function () { if (button) button.disabled = false; });
+  };
+
+  CA.download = function (filename, text, type) {
+    var blob = new Blob([text], { type: type || 'text/plain;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = CA.el('a', { href: url, download: filename });
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  };
+
+  CA.slug = function (text) {
+    return String(text || 'auction').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'auction';
+  };
+
+  // ------------------------------------------------------------ theme
+
+  CA.setTheme = function (theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    try { localStorage.setItem('ca.theme', theme); } catch (e) {}
+  };
+  document.addEventListener('DOMContentLoaded', function () {
+    var toggle = document.getElementById('theme-toggle');
+    if (toggle) toggle.addEventListener('click', function () {
+      CA.setTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light');
+    });
+  });
+
+  window.CA = CA;
+})();

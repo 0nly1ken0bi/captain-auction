@@ -1,0 +1,36 @@
+# Real configuration lives only on the server (written by the deploy from repository secrets).
+config.php
+**/config.php
+config.local.php
+*.config.php
+!htdocs/app/config.example.php
+
+# Environment files and keys
+.env
+.env.*
+**/.env*
+*.env
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+credentials*.json
+secrets*.json
+*.secret
+*.secrets
+
+# Runtime data
+htdocs/app/storage/*
+!htdocs/app/storage/.htaccess
+
+# Real player data never belongs in the repository
+*.real.csv
+private/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

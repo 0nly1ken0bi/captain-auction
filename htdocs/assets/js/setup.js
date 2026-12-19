@@ -1,0 +1,442 @@
+(function () {
+  'use strict';
+  var el = CA.el, $ = CA.$, $$ = CA.$$;
+  var params = CA.linkParams();
+
+  var MAX_PLAYERS = 500;
+  var MAX_CAPTAINS = 32;
+  var MAX_COLUMNS = 30;
+
+  var state = {
+    title: '',
+    mode: 'live',
+    settings: {},
+    labels: [],
+    rows: [],
+    nameIndex: 0,
+    visible: [],
+    captains: [],
+    removeCaptains: true,
+    saved: null,
+    step: 0,
+    reached: 0
+  };
+
+  // ------------------------------------------------------------ load
+
+  function fail(message) {
+    $('#setup-title').textContent = 'Setup';
+    var box = $('#load-error');
+    box.textContent = message;
+    box.hidden = false;
+  }
+
+  if (!params.id || !params.key) {
+    fail('This page needs your organiser link. Open it from the link you got when you created the auction, or from Past auctions.');
+    return;
+  }
+
+  CA.api('setup', { id: params.id, key: params.key }).then(function (data) {
+    var setup = data.setup;
+    if (setup.status !== 'setup') {
+      location.replace(CA.link('room.php', params.id, params.key));
+      return;
+    }
+    CA.remember({ id: params.id, key: params.key, role: 'organiser', title: setup.title });
+    state.title = setup.title;
+    state.mode = setup.mode === 'sealed' ? 'sealed' : 'live';
+    state.settings = setup.settings || {};
+    state.labels = (setup.columns && setup.columns.labels) || [];
+    state.nameIndex = (setup.columns && setup.columns.name_index) || 0;
+    state.visible = (setup.columns && setup.columns.visible) || [];
+    state.rows = (setup.players || []).map(function (p) { return pad(p.cells || []); });
+    state.captains = (setup.captains || []).map(function (c) { return { id: c.id, name: c.name, team: c.team, color: c.color }; });
+    if (setup.captains && setup.captains.length) state.saved = setup;
+    $('#setup-title').textContent = setup.title;
+    document.title = setup.title + ' · Setup · Captain Auction';
+    $('#wizard-nav').hidden = false;
+    $('#wizard-foot').hidden = false;
+    state.reached = state.rows.length ? (state.captains.length >= 2 ? 4 : 2) : 0;
+    go(0);
+  }).catch(function (error) { fail(error.message); });
+
+  function pad(cells) {
+    var out = cells.slice(0, Math.max(1, state.labels.length));
+    while (out.length < state.labels.length) out.push('');
+    return out;
+  }
+
+  // ------------------------------------------------------------ steps
+
+  var panels = $$('[data-panel]');
+  var navButtons = $$('#wizard-nav button');
+
+  function go(step) {
+    state.step = step;
+    state.reached = Math.max(state.reached, step);
+    panels.forEach(function (p) { p.hidden = Number(p.getAttribute('data-panel')) !== step; });
+    navButtons.forEach(function (b) {
+      var n = Number(b.getAttribute('data-step'));
+      if (n === step) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
+      b.classList.toggle('done', n < step && n <= state.reached);
+      b.disabled = n > state.reached;
+    });
+    $('#back-btn').style.visibility = step === 0 ? 'hidden' : 'visible';
+    $('#next-btn').hidden = step === 4;
+    [renderPlayers, renderColumns, renderCaptains, renderRules, renderLinks][step]();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  navButtons.forEach(function (b) {
+    b.addEventListener('click', function () {
+      var n = Number(b.getAttribute('data-step'));
+      if (n <= state.reached) tryGo(n);
+    });
+  });
+  $('#back-btn').addEventListener('click', function () { if (state.step > 0) go(state.step - 1); });
+  $('#next-btn').addEventListener('click', function () { tryGo(state.step + 1); });
+
+  function tryGo(target) {
+    if (target > state.step) {
+      for (var s = state.step; s < target; s++) {
+        var problem = check(s);
+        if (problem) { CA.toast(problem, 'bad'); go(s); return; }
+      }
+    }
+    if (target === 4) {
+      var button = $('#next-btn');
+      CA.busy(button, save()).then(function () { go(4); }).catch(function (error) { CA.toast(error.message, 'bad'); });
+      return;
+    }
+    go(target);
+  }
+
+  function check(step) {
+    if (step === 0 && !state.rows.length) return 'Upload a player list first.';
+    if (step === 1 && !(state.nameIndex >= 0 && state.nameIndex < state.labels.length)) return 'Choose the player name column.';
+    if (step === 2) {
+      readCaptains();
+      if (state.captains.length < 2) return 'Add at least two captains.';
+      if (state.captains.some(function (c) { return !c.name; })) return 'Every captain needs a name.';
+      if (poolRows().length === 0) return 'There are no players left in the pool.';
+    }
+    if (step === 3) {
+      readSettings();
+      var bad = $$('[data-setting]').filter(function (input) {
+        return input.closest('[data-only]') && input.closest('[data-only]').hidden ? false : !(Number(input.value) >= Number(input.min || 1));
+      });
+      if (bad.length) return 'Check the highlighted rule values.';
+    }
+    return '';
+  }
+
+  // ------------------------------------------------------------ step 1: players
+
+  $('#drop-icon').appendChild(CA.svg(CA.icons.upload, 34));
+  var dropzone = $('#dropzone');
+  var fileInput = $('#csv-file');
+
+  ['dragenter', 'dragover'].forEach(function (type) {
+    dropzone.addEventListener(type, function (e) { e.preventDefault(); dropzone.classList.add('over'); });
+  });
+  ['dragleave', 'drop'].forEach(function (type) {
+    dropzone.addEventListener(type, function (e) { e.preventDefault(); dropzone.classList.remove('over'); });
+  });
+  dropzone.addEventListener('drop', function (e) {
+    var file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (file) readFile(file);
+  });
+  fileInput.addEventListener('change', function () {
+    if (fileInput.files[0]) readFile(fileInput.files[0]);
+    fileInput.value = '';
+  });
+  $('#paste-btn').addEventListener('click', function () { loadCsv($('#csv-paste').value); });
+  $('#clear-players').addEventListener('click', function () {
+    state.rows = []; state.labels = []; state.visible = []; state.nameIndex = 0;
+    renderPlayers();
+  });
+
+  function readFile(file) {
+    if (file.size > 3 * 1024 * 1024) { CA.toast('That file is too big (3 MB max).', 'bad'); return; }
+    var reader = new FileReader();
+    reader.onload = function () { loadCsv(String(reader.result || '')); };
+    reader.onerror = function () { CA.toast('Could not read that file.', 'bad'); };
+    reader.readAsText(file);
+  }
+
+  function loadCsv(text) {
+    var rows = CSV.parse(text);
+    if (rows.length < 2) { CA.toast('Need a header row and at least one player.', 'bad'); return; }
+    var header = rows[0].slice(0, MAX_COLUMNS);
+    state.labels = header.map(CSV.label);
+    var body = rows.slice(1).map(pad);
+    if (body.length > MAX_PLAYERS) {
+      CA.toast('Only the first ' + MAX_PLAYERS + ' players were kept.', 'bad');
+      body = body.slice(0, MAX_PLAYERS);
+    }
+    state.rows = body;
+    state.nameIndex = guessNameColumn();
+    state.visible = guessVisible();
+    CA.toast(body.length + ' players loaded', 'good');
+    renderPlayers();
+  }
+
+  function guessNameColumn() {
+    var scores = state.labels.map(function (label, i) {
+      var l = label.toLowerCase();
+      var s = 0;
+      if (/in.?game|\bign\b|player name|gamer ?tag|nickname/.test(l)) s += 6;
+      if (/user ?name|\bname\b/.test(l)) s += 3;
+      if (/discord|email|e-mail|timestamp|id\b|rank|team|captain|note/.test(l)) s -= 4;
+      var filled = state.rows.filter(function (r) { return (r[i] || '').trim(); }).length;
+      if (filled < state.rows.length * 0.8) s -= 2;
+      return s;
+    });
+    var best = 0;
+    scores.forEach(function (s, i) { if (s > scores[best]) best = i; });
+    return best;
+  }
+
+  function guessVisible() {
+    var out = [];
+    state.labels.forEach(function (label, i) {
+      if (i === state.nameIndex) return;
+      if (/timestamp|time stamp|email|e-mail|captain|phone/i.test(label)) return;
+      out.push(i);
+    });
+    return out;
+  }
+
+  function renderPlayers() {
+    var preview = $('#players-preview');
+    preview.hidden = !state.rows.length;
+    if (!state.rows.length) return;
+    $('#players-count').textContent = state.rows.length + ' players, ' + state.labels.length + ' columns';
+    var table = CA.clear($('#preview-table'));
+    table.appendChild(el('thead', el('tr', state.labels.map(function (l) { return el('th', { title: l }, l); }))));
+    table.appendChild(el('tbody', state.rows.slice(0, 50).map(function (r) {
+      return el('tr', r.map(function (c) { return el('td', { title: c }, c); }));
+    })));
+    if (state.rows.length > 50) {
+      table.appendChild(el('tfoot', el('tr', el('td.muted', { colspan: state.labels.length }, '...and ' + (state.rows.length - 50) + ' more'))));
+    }
+  }
+
+  // ------------------------------------------------------------ step 2: columns
+
+  $('#name-col').addEventListener('change', function () {
+    state.nameIndex = Number(this.value);
+    state.visible = state.visible.filter(function (i) { return i !== state.nameIndex; });
+    renderColumns();
+  });
+
+  function sampleFor(index) {
+    var values = [];
+    for (var r = 0; r < state.rows.length && values.length < 3; r++) {
+      var v = (state.rows[r][index] || '').trim();
+      if (v) values.push(v);
+    }
+    return values.join(' · ') || '(empty)';
+  }
+
+  function renderColumns() {
+    var select = CA.clear($('#name-col'));
+    state.labels.forEach(function (label, i) {
+      select.appendChild(el('option', { value: i, selected: i === state.nameIndex }, label + ' (e.g. ' + (state.rows[0] ? state.rows[0][i] || '' : '') + ')'));
+    });
+    var list = CA.clear($('#col-list'));
+    state.labels.forEach(function (label, i) {
+      var isName = i === state.nameIndex;
+      var box = el('input', { type: 'checkbox', checked: isName || state.visible.indexOf(i) >= 0, disabled: isName, 'aria-label': 'Show ' + label });
+      box.addEventListener('change', function () {
+        if (box.checked) { if (state.visible.indexOf(i) < 0) state.visible.push(i); }
+        else state.visible = state.visible.filter(function (x) { return x !== i; });
+      });
+      var item = el('label.col-item', box,
+        el('div.grow', el('b', label), el('div.col-sample', sampleFor(i))),
+        isName ? el('span.pill.pill-accent', 'Name') : null);
+      if (isName) item.classList.add('is-name');
+      list.appendChild(item);
+    });
+  }
+
+  // ------------------------------------------------------------ step 3: captains
+
+  $('#add-captain').appendChild(CA.svg(CA.icons.plus));
+  $('#add-captain').appendChild(document.createTextNode(' Add captain'));
+  $('#add-captain').addEventListener('click', function () {
+    readCaptains();
+    if (state.captains.length >= MAX_CAPTAINS) { CA.toast('Up to ' + MAX_CAPTAINS + ' captains.', 'bad'); return; }
+    state.captains.push({ name: '', team: '' });
+    renderCaptains();
+    var inputs = $$('#captain-list input[data-field="name"]');
+    if (inputs.length) inputs[inputs.length - 1].focus();
+  });
+  $('#remove-captains').addEventListener('change', function () { state.removeCaptains = this.checked; });
+
+  function captainColumn() {
+    for (var i = 0; i < state.labels.length; i++) if (/captain/i.test(state.labels[i])) return i;
+    return -1;
+  }
+
+  function suggestedCaptains() {
+    var col = captainColumn();
+    if (col < 0) return [];
+    var taken = state.captains.map(function (c) { return c.name.toLowerCase(); });
+    return state.rows.filter(function (r) { return /^\s*(y|yes|true|1|x)\b/i.test(r[col] || ''); })
+      .map(function (r) { return (r[state.nameIndex] || '').trim(); })
+      .filter(function (n) { return n && taken.indexOf(n.toLowerCase()) < 0; });
+  }
+
+  function readCaptains() {
+    var rows = $$('#captain-list .captain-row');
+    if (!rows.length && state.step !== 2) return;
+    state.captains = rows.map(function (row, i) {
+      var prev = state.captains[i] || {};
+      return {
+        id: prev.id,
+        color: prev.color,
+        name: $('[data-field="name"]', row).value.trim(),
+        team: $('[data-field="team"]', row).value.trim()
+      };
+    });
+  }
+
+  function renderCaptains() {
+    var suggestions = suggestedCaptains();
+    $('#suggest-box').hidden = !suggestions.length;
+    var box = CA.clear($('#suggest'));
+    suggestions.forEach(function (name) {
+      box.appendChild(el('button', { type: 'button', onclick: function () {
+        readCaptains();
+        if (state.captains.length >= MAX_CAPTAINS) return;
+        var blank = state.captains.filter(function (c) { return !c.name; })[0];
+        if (blank) blank.name = name; else state.captains.push({ name: name, team: '' });
+        renderCaptains();
+      } }, '+ ' + name));
+    });
+
+    var list = CA.clear($('#captain-list'));
+    if (!state.captains.length) state.captains = [{ name: '', team: '' }, { name: '', team: '' }];
+    state.captains.forEach(function (c, i) {
+      var remove = el('button.btn.btn-sm.btn-ghost', { type: 'button', 'aria-label': 'Remove captain', title: 'Remove', onclick: function () {
+        readCaptains();
+        state.captains.splice(i, 1);
+        renderCaptains();
+      } }, CA.svg(CA.icons.trash, 16));
+      list.appendChild(el('div.captain-row', { style: c.color ? { '--team': c.color } : null },
+        el('span.swatch'),
+        el('div.inputs',
+          el('input.input', { 'data-field': 'name', maxlength: 60, placeholder: 'Captain ' + (i + 1) + ' name', value: c.name || '', 'aria-label': 'Captain name' }),
+          el('input.input', { 'data-field': 'team', maxlength: 60, placeholder: 'Team name (optional)', value: c.team || '', 'aria-label': 'Team name' }),
+          remove)));
+    });
+  }
+
+  function poolRows() {
+    if (!state.removeCaptains) return state.rows;
+    var names = state.captains.map(function (c) { return c.name.toLowerCase(); }).filter(Boolean);
+    return state.rows.filter(function (r) { return names.indexOf((r[state.nameIndex] || '').trim().toLowerCase()) < 0; });
+  }
+
+  // ------------------------------------------------------------ step 4: rules
+
+  $$('#mode-cards .mode-card').forEach(function (card) {
+    card.addEventListener('click', function () {
+      readSettings();
+      state.mode = card.getAttribute('data-mode');
+      renderRules();
+    });
+  });
+  $$('[data-setting]').forEach(function (input) { input.addEventListener('input', function () { readSettings(); rulesNote(); }); });
+
+  function readSettings() {
+    $$('[data-setting]').forEach(function (input) {
+      var v = parseInt(input.value, 10);
+      if (!isNaN(v)) state.settings[input.getAttribute('data-setting')] = v;
+      input.classList.toggle('bad', !(v >= Number(input.min || 1)));
+    });
+  }
+
+  function renderRules() {
+    $$('#mode-cards .mode-card').forEach(function (card) {
+      card.setAttribute('aria-pressed', card.getAttribute('data-mode') === state.mode ? 'true' : 'false');
+    });
+    $$('[data-only]').forEach(function (f) { f.hidden = f.getAttribute('data-only') !== state.mode; });
+    $$('[data-setting]').forEach(function (input) {
+      var v = state.settings[input.getAttribute('data-setting')];
+      if (v !== undefined) input.value = v;
+    });
+    rulesNote();
+  }
+
+  function rulesNote() {
+    var teams = state.captains.length;
+    var size = state.settings.team_size || 0;
+    var pool = poolRows().length;
+    var slots = teams * size;
+    var text = teams + ' teams × ' + size + ' players = ' + slots + ' slots for ' + pool + ' players. ';
+    if (pool > slots) text += (pool - slots) + ' players will not be drafted.';
+    else if (pool < slots) text += 'Teams will not fill up: ' + (slots - pool) + ' slots stay empty.';
+    else text += 'Every player gets a team.';
+    var perPlayer = size ? Math.floor((state.settings.start_tokens || 0) / size) : 0;
+    text += ' Average budget per player: ' + CA.num(perPlayer) + ' tokens.';
+    $('#rules-note').textContent = text;
+  }
+
+  // ------------------------------------------------------------ save + step 5: links
+
+  function payload() {
+    readCaptains();
+    readSettings();
+    return {
+      title: state.title,
+      mode: state.mode,
+      settings: state.settings,
+      columns: { labels: state.labels, name_index: state.nameIndex, visible: state.visible },
+      players: poolRows().map(function (r) { return { cells: r }; }),
+      captains: state.captains.map(function (c) { return { id: c.id, name: c.name, team: c.team }; })
+    };
+  }
+
+  function save() {
+    return CA.api('save_setup', { id: params.id, key: params.key, body: payload() }).then(function (data) {
+      state.saved = data.setup;
+      state.rows = (data.setup.players || []).map(function (p) { return pad(p.cells || []); });
+      state.captains = data.setup.captains.map(function (c) { return { id: c.id, name: c.name, team: c.team, color: c.color }; });
+      return data.setup;
+    });
+  }
+
+  function linkRow(who, url, color, organiser) {
+    var row = el('div.link-row',
+      el('div.who', color ? el('span.swatch', { style: { '--team': color } }) : null, el('span', who)),
+      el('div.url', { title: url }, url),
+      el('button.btn.btn-sm', { type: 'button', onclick: function () { CA.copy(url, who + "'s link"); } }, CA.svg(CA.icons.copy, 16), ' Copy'));
+    if (organiser) row.classList.add('organiser');
+    return row;
+  }
+
+  function renderLinks() {
+    var setup = state.saved;
+    var list = CA.clear($('#link-list'));
+    if (!setup) return;
+    var all = [];
+    var orgUrl = CA.link('room.php', params.id, params.key);
+    list.appendChild(linkRow('You (organiser)', orgUrl, null, true));
+    setup.captains.forEach(function (c) {
+      var url = CA.link('room.php', params.id, c.key);
+      all.push(c.name + ' (' + c.team + '): ' + url);
+      list.appendChild(linkRow(c.name, url, c.color, false));
+    });
+    list.appendChild(el('div.row',
+      el('button.btn.btn-sm', { type: 'button', onclick: function () { CA.copy(all.join('\n'), 'All captain links'); } }, CA.svg(CA.icons.copy, 16), ' Copy all captain links')));
+  }
+
+  $('#start-btn').addEventListener('click', function () {
+    var button = this;
+    CA.busy(button, CA.api('start', { id: params.id, key: params.key, body: {} }).then(function () {
+      location.href = CA.link('room.php', params.id, params.key);
+    })).catch(function (error) { CA.toast(error.message, 'bad'); });
+  });
+})();

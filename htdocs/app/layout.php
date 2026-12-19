@@ -1,0 +1,79 @@
+<?php
+declare(strict_types=1);
+
+// Shared page frame. Pages are static shells: everything live comes from api.php,
+// so pages still load (and explain the problem) even if the database is unreachable.
+
+function e(string $text): string
+{
+    return htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
+/** Asset URL with its modification time, so browsers fetch a new copy after each deploy. */
+function asset(string $path): string
+{
+    $file = __DIR__ . '/../' . $path;
+    return $path . '?v=' . (is_file($file) ? filemtime($file) : '1');
+}
+
+function page_start(string $title, string $pageName): void
+{
+    header('Content-Type: text/html; charset=utf-8');
+    header('X-Content-Type-Options: nosniff');
+    header('Referrer-Policy: no-referrer');
+    header('X-Frame-Options: SAMEORIGIN');
+    $fullTitle = $title === '' ? 'Captain Auction' : $title . ' · Captain Auction';
+    ?>
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Run a player draft auction: captains bid tokens to build their teams.">
+<meta name="robots" content="noindex">
+<title><?= e($fullTitle) ?></title>
+<link rel="icon" href="<?= e(asset('assets/favicon.svg')) ?>" type="image/svg+xml">
+<script>
+(function () {
+  try {
+    var theme = localStorage.getItem('ca.theme');
+    if (theme !== 'light' && theme !== 'dark') {
+      theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    }
+    document.documentElement.setAttribute('data-theme', theme);
+  } catch (e) {}
+})();
+</script>
+<link rel="stylesheet" href="<?= e(asset('assets/css/app.css')) ?>">
+</head>
+<body class="page-<?= e($pageName) ?>">
+<header class="topbar">
+  <a class="brand" href="./">
+    <span class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="22" height="22"><path d="M14.5 3.5l6 6-2.1 2.1-1.4-1.4-4.6 4.6 1.4 1.4-2.1 2.1-6-6 2.1-2.1 1.4 1.4 4.6-4.6-1.4-1.4z M3 19.5l5.2-5.2 1.5 1.5L4.5 21z M12 21h9v-2h-9z" fill="currentColor"/></svg>
+    </span>
+    <span class="brand-name">Captain<b>Auction</b></span>
+  </a>
+  <nav class="topnav">
+    <a href="history.php">Past auctions</a>
+    <button type="button" class="icon-btn" id="theme-toggle" aria-label="Switch light or dark theme" title="Switch theme">
+      <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></g></svg>
+      <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="currentColor"/></svg>
+    </button>
+  </nav>
+</header>
+<?php
+}
+
+function page_end(array $scripts = []): void
+{
+    ?>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script src="<?= e(asset('assets/js/common.js')) ?>"></script>
+<?php foreach ($scripts as $script): ?>
+<script src="<?= e(asset('assets/js/' . $script)) ?>"></script>
+<?php endforeach; ?>
+</body>
+</html>
+<?php
+}
