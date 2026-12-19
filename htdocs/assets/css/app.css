@@ -210,6 +210,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn:hover { background: var(--surface-3); text-decoration: none; }
 .btn:active { transform: translateY(1px) scale(0.99); }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+/* A locked big action (e.g. Start while captains aren't ready) must not still look green. */
+.btn-good:disabled, .btn-primary:disabled { background: var(--surface-3); color: var(--ink-2); border-color: var(--line-strong); opacity: 1; filter: none; }
 .btn-primary { background: var(--grad); border-color: transparent; color: var(--accent-ink); box-shadow: var(--shadow-sm); }
 .btn-primary:hover { background: var(--grad); filter: brightness(1.08); }
 .btn-good { background: var(--good); border-color: transparent; color: var(--bg); }
@@ -302,6 +304,14 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .wizard-nav button[aria-current="step"] { color: var(--ink); border-color: var(--accent); background: var(--accent-soft); }
 .wizard-nav button[aria-current="step"] .num { background: var(--accent); color: var(--accent-ink); }
 .wizard-nav button.done .num { background: var(--good); color: var(--bg); }
+/* Phones: all five steps fit on one row; only the current step shows its name. */
+@media (max-width: 560px) {
+  .wizard-nav { overflow: visible; }
+  .wizard-nav button { flex: 0 0 auto; justify-content: center; padding: var(--sp-2); min-width: 44px; }
+  .wizard-nav button > :not(.num) { display: none; }
+  .wizard-nav button[aria-current="step"] { flex: 1 1 auto; }
+  .wizard-nav button[aria-current="step"] > :not(.num) { display: inline; }
+}
 
 .dropzone {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-2);
@@ -357,6 +367,17 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 .input-suffix i { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-style: normal; color: var(--ink-3); pointer-events: none; }
 .adv-table td, .adv-table th { vertical-align: middle; }
 .adv-table .swatch { display: inline-block; margin-right: 8px; vertical-align: middle; }
+/* Bid card: the captain's numbers as chips that wrap on a phone. */
+.bid-facts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.bid-fact {
+  padding: 4px 10px; border-radius: 99px; background: var(--surface-3); color: var(--ink-2); font-size: .8rem; white-space: nowrap;
+}
+.bid-fact b { color: var(--ink); }
+.bid-fact-warn { background: var(--warn-soft); }
+.bid-fact-warn b { color: var(--warn); }
+.bid-penalty { margin: 6px 0 0; }
+/* Team cards pad each part themselves (12px); the bonus/overdraft line has to match. */
+.team > .team-note { padding: 0 12px 6px; }
 
 /* Advanced options: one card per option, a line-drawn glyph, a switch; settings show only when on. */
 .opt-list { display: flex; flex-direction: column; gap: 10px; }
@@ -382,9 +403,18 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 }
 .opt-note:empty { display: none; }
 @media (max-width: 560px) {
+  /* Phones: glyph, title and switch on one row; the explanation gets the full width under them. */
+  .opt-top {
+    display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px 12px;
+    grid-template-areas: "glyph title switch" "desc desc desc";
+  }
+  .opt-top .glyph { grid-area: glyph; width: 58px; height: 36px; }
+  .opt-text { display: contents; }
+  .opt-text b { grid-area: title; }
+  .opt-text span { grid-area: desc; }
+  .opt-top .switch { grid-area: switch; }
   .opt-body { padding-left: 16px; }
   .opt-needs { margin-left: 16px; }
-  .opt-top .glyph { width: 48px; height: 30px; }
 }
 
 .glyph {
@@ -520,6 +550,21 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 .waiting h2 { font-size: 1.4rem; font-weight: 800; }
 .waiting p { margin-top: var(--sp-2); color: var(--ink-3); }
 .waiting .big-count { font-size: 3.4rem; font-weight: 900; font-variant-numeric: tabular-nums; margin-top: var(--sp-3); }
+
+/* Phones: keep name, clock and top bid compact so a captain's bid buttons sit near the top. */
+@media (max-width: 560px) {
+  .stage { padding: var(--sp-4); }
+  .stage-grid { grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-3); align-items: start; }
+  .player-name { font-size: 1.6rem; }
+  .player-fields { margin-top: var(--sp-3); gap: var(--sp-2) var(--sp-3); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .clock { width: 84px; height: 84px; }
+  .clock-num { font-size: 1.6rem; }
+  .clock-num small { font-size: 0.55rem; margin-top: 2px; }
+  .top-bid { margin-top: var(--sp-3); padding: var(--sp-3); gap: var(--sp-3); }
+  .top-bid-amount { font-size: 1.7rem; }
+  .waiting { padding: var(--sp-4) var(--sp-3); }
+  .waiting .big-count { font-size: 2.6rem; margin-top: var(--sp-2); }
+}
 
 .bid-panel { display: flex; flex-direction: column; gap: var(--sp-3); }
 .bid-quick { display: grid; gap: var(--sp-2); grid-template-columns: repeat(3, 1fr); }

@@ -9,7 +9,7 @@ A simple, no-login player draft auction. Upload a CSV of players, add your capta
   - **Live**: open bidding with a countdown that gets more time added with every bid.
   - **Sealed**: hidden bids revealed together. The highest bid wins, and a tie goes to whoever bid first.
 - **Private links instead of accounts**: the organiser gets a control link and each captain gets their own bidding link.
-- **Ready-up**: captains press Ready on their link before the start, and the organiser sees who is ready. Starting is never blocked; the organiser just gets a warning.
+- **Ready-up**: captains press Ready on their link before the start, and the organiser sees who is ready. The auction can only start once every captain is ready (the server checks this too).
 - **Organiser controls**: pause, resume, sell now, skip, undo the last sale, finish. Optionally, reject the top live bid (off by default; every rejection is shown to everyone in the activity feed and kept in the history).
 - **Fair rules, checked on the server**:
   - captains can't spend more tokens than they have or go past the team size;

@@ -63,7 +63,7 @@
         el('div.team-head',
           el('div.grow', el('div.team-name', c.team), el('div.team-captain', c.name)),
           el('div.team-tokens', CA.num(captainStart(c) - c.tokens), el('small', 'SPENT · ' + CA.num(c.tokens) + ' LEFT'))),
-        notes.length ? el('div.tiny.muted', notes.join(' · ')) : null,
+        notes.length ? el('div.tiny.muted.team-note', notes.join(' · ')) : null,
         c.overdrafts_used && st.overdraft_penalty ? el('div.small.team-penalty', 'Penalty' + (c.overdrafts_used > 1 ? ' ×' + c.overdrafts_used : '') + ': ' + st.overdraft_penalty) : null,
         list));
     });

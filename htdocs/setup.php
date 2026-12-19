@@ -24,11 +24,11 @@ page_start('Set up', 'setup');
     <div class="notice notice-bad" id="load-error" hidden></div>
 
     <nav class="wizard-nav" id="wizard-nav" aria-label="Setup steps" hidden>
-      <button type="button" data-step="0"><span class="num">1</span>Players</button>
-      <button type="button" data-step="1"><span class="num">2</span>Columns</button>
-      <button type="button" data-step="2"><span class="num">3</span>Captains</button>
-      <button type="button" data-step="3"><span class="num">4</span>Rules</button>
-      <button type="button" data-step="4"><span class="num">5</span>Links</button>
+      <button type="button" data-step="0" aria-label="Step 1: Players"><span class="num">1</span><span>Players</span></button>
+      <button type="button" data-step="1" aria-label="Step 2: Columns"><span class="num">2</span><span>Columns</span></button>
+      <button type="button" data-step="2" aria-label="Step 3: Captains"><span class="num">3</span><span>Captains</span></button>
+      <button type="button" data-step="3" aria-label="Step 4: Rules"><span class="num">4</span><span>Rules</span></button>
+      <button type="button" data-step="4" aria-label="Step 5: Links"><span class="num">5</span><span>Links</span></button>
     </nav>
 
     <!-- Step 1: players -->

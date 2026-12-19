@@ -363,10 +363,12 @@
     CA.clear(card);
     card.hidden = false;
 
-    var header = el('div.card-head',
-      el('h2.section-title', lot.mode === 'sealed' ? 'Your sealed bid' : 'Place a bid'),
-      el('span.small.muted', 'You have ', el('b', CA.num(mine.tokens)), ' tokens · ' + mine.roster.length + '/' + st.team_size + ' players'));
-    card.appendChild(header);
+    // Title, then the numbers that matter as chips that wrap cleanly on a phone.
+    var facts = el('div.bid-facts',
+      el('span.bid-fact', 'You have ', el('b', CA.num(mine.tokens))),
+      el('span.bid-fact', el('b', mine.roster.length + '/' + st.team_size), ' players'));
+    card.appendChild(el('h2.section-title', lot.mode === 'sealed' ? 'Your sealed bid' : 'Place a bid'));
+    card.appendChild(facts);
 
     if (full) {
       card.appendChild(el('p.muted', 'Your team is full. Sit back and watch the rest of the draft.'));
@@ -384,13 +386,13 @@
       return;
     }
     if (mine.cap !== null && mine.cap !== undefined && normal < reserveMax) {
-      header.appendChild(el('span.small.muted', ' · max bid ', el('b', CA.num(normal)), ' (' + st.max_bid_pct + '% cap)'));
+      facts.appendChild(el('span.bid-fact', { title: st.max_bid_pct + '% of your starting tokens' }, 'Max bid ', el('b', CA.num(normal))));
     } else if (reserve > 0) {
-      header.appendChild(el('span.small.muted', ' · max bid ', el('b', CA.num(normal)), ' (' + CA.num(reserve) + ' kept for your other slots)'));
+      facts.appendChild(el('span.bid-fact', { title: CA.num(reserve) + ' kept back for your other open slots' }, 'Max bid ', el('b', CA.num(normal))));
     }
     if (cap > normal) {
-      header.appendChild(el('span.small.muted', ' · overdraft up to ', el('b', CA.num(cap)),
-        ' (' + (st.overdraft_max - mine.overdrafts_used) + ' left' + (st.overdraft_penalty ? ', penalty: ' + st.overdraft_penalty : '') + ')'));
+      facts.appendChild(el('span.bid-fact.bid-fact-warn', 'Overdraft up to ', el('b', CA.num(cap)), ' · ' + (st.overdraft_max - mine.overdrafts_used) + ' left'));
+      if (st.overdraft_penalty) card.appendChild(el('p.tiny.muted.bid-penalty', 'Going over the max bid costs: ' + st.overdraft_penalty));
     }
 
     var status = el('div.bid-status#bid-status');
@@ -522,7 +524,7 @@
           el('div.grow', el('div.team-name', c.team), el('div.team-captain', c.name)),
           el('div.team-tokens', CA.num(c.tokens), el('small', live ? 'TOKENS LEFT' : 'SPENT ' + CA.num(spent)))),
         el('div.team-bar', el('i', { style: { width: Math.max(0, Math.min(100, c.tokens / start * 100)) + '%' } })),
-        notes.length ? el('div.tiny.muted', notes.join(' · ')) : null,
+        notes.length ? el('div.tiny.muted.team-note', notes.join(' · ')) : null,
         penalty,
         list);
       if (mine && mine.id === c.id) team.classList.add('me');
