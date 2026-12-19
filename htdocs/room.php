@@ -22,11 +22,13 @@ page_start('Auction', 'room');
       <button type="button" class="btn btn-sm" data-op="sell" title="Close bidding now and sell to the top bid">Sell now</button>
       <button type="button" class="btn btn-sm" data-op="skip" title="Send this player to the back of the queue">Skip</button>
       <button type="button" class="btn btn-sm" data-op="undo" title="Cancel the last sale and refund the tokens">Undo last sale</button>
-      <button type="button" class="btn btn-sm" id="links-btn">Captain links</button>
       <button type="button" class="btn btn-sm btn-danger" data-op="finish">Finish</button>
     </div>
     <section class="card card-tight stack mt-3" id="links-card" hidden>
-      <div class="row row-between"><h2 class="section-title">Captain links</h2><button type="button" class="btn btn-sm btn-ghost" id="links-close">Close</button></div>
+      <div>
+        <h2 class="section-title">Captain links</h2>
+        <p class="muted small">Anyone with a link can act as that captain, so share them privately.</p>
+      </div>
       <div class="link-list" id="link-list"></div>
     </section>
 

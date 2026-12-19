@@ -149,6 +149,36 @@
       actions.appendChild(el('span.pill.pill-accent', { style: teamStyle(mine) }, el('span.swatch', { style: teamStyle(mine) }), ' ' + mine.name));
     } else if (isOrganiser()) {
       actions.appendChild(el('span.pill.pill-warn', 'Organiser'));
+      var open = !$('#links-card').hidden;
+      actions.appendChild(el('button.btn.btn-sm', { type: 'button', 'aria-expanded': open ? 'true' : 'false', 'aria-controls': 'links-card', onclick: toggleLinks },
+        CA.svg(CA.icons.copy, 16), open ? ' Hide captain links' : ' Show captain links'));
+    }
+  }
+
+  // ------------------------------------------------------------ captain links (organiser, any status)
+
+  function toggleLinks() {
+    var card = $('#links-card');
+    card.hidden = !card.hidden;
+    if (!card.hidden) renderLinks();
+    renderHead();
+  }
+
+  function renderLinks() {
+    var list = CA.clear($('#link-list'));
+    var all = [];
+    S.captains.forEach(function (c) {
+      if (!c.key) return;
+      var url = CA.link('room.php', params.id, c.key);
+      all.push(c.name + ' (' + c.team + '): ' + url);
+      list.appendChild(el('div.link-row',
+        el('div.who', el('span.swatch', { style: teamStyle(c) }), el('span', c.name)),
+        el('div.url', { title: url }, url),
+        el('button.btn.btn-sm', { type: 'button', onclick: function () { CA.copy(url, c.name + "'s link"); } }, CA.svg(CA.icons.copy, 16), ' Copy')));
+    });
+    if (all.length > 1) {
+      list.appendChild(el('div.row',
+        el('button.btn.btn-sm', { type: 'button', onclick: function () { CA.copy(all.join('\n'), 'All captain links'); } }, CA.svg(CA.icons.copy, 16), ' Copy all captain links')));
     }
   }
 
@@ -158,7 +188,8 @@
     var bar = $('#org-bar');
     var running = S.auction.status === 'live' || S.auction.status === 'paused';
     bar.hidden = !isOrganiser() || !running;
-    if (bar.hidden) { $('#links-card').hidden = true; return; }
+    if (!isOrganiser()) $('#links-card').hidden = true;
+    if (bar.hidden) return;
     var lotOpen = S.lot && S.lot.status === 'open';
     var paused = S.auction.status === 'paused';
     var anySold = S.captains.some(function (c) { return c.roster.some(function (p) { return !p.free; }); });
@@ -186,22 +217,6 @@
       })).catch(function (error) { CA.toast(error.message, 'bad'); });
     });
   });
-
-  $('#links-btn').addEventListener('click', function () {
-    var card = $('#links-card');
-    card.hidden = !card.hidden;
-    if (card.hidden) return;
-    var list = CA.clear($('#link-list'));
-    S.captains.forEach(function (c) {
-      if (!c.key) return;
-      var url = CA.link('room.php', params.id, c.key);
-      list.appendChild(el('div.link-row',
-        el('div.who', el('span.swatch', { style: teamStyle(c) }), el('span', c.name)),
-        el('div.url', { title: url }, url),
-        el('button.btn.btn-sm', { type: 'button', onclick: function () { CA.copy(url, c.name + "'s link"); } }, CA.svg(CA.icons.copy, 16), ' Copy')));
-    });
-  });
-  $('#links-close').addEventListener('click', function () { $('#links-card').hidden = true; });
 
   // ------------------------------------------------------------ stage (current player / waiting)
 

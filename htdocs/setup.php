@@ -10,7 +10,16 @@ page_start('Set up', 'setup');
         <p class="eyebrow">Organiser setup</p>
         <h1 class="page-title" id="setup-title">Loading...</h1>
       </div>
+      <button type="button" class="btn btn-sm" id="quick-links-btn" aria-controls="quick-links" aria-expanded="false" hidden>Show captain links</button>
     </div>
+
+    <section class="card card-tight stack" id="quick-links" hidden>
+      <div>
+        <h2 class="section-title">Captain links</h2>
+        <p class="muted small">Links for the captains saved so far. Anyone with a link can act as that captain, so share them privately.</p>
+      </div>
+      <div class="link-list" id="quick-link-list"></div>
+    </section>
 
     <div class="notice notice-bad" id="load-error" hidden></div>
 

@@ -10,18 +10,46 @@
     finished: ['Finished', 'pill pill-good']
   };
 
+  // One card per auction. The same auction can be saved more than once on a device (the organiser
+  // link plus captain links opened while testing); those links are grouped under one card, which
+  // opens with the organiser link when there is one.
+  function groups() {
+    var byId = {}, order = [];
+    CA.saved().forEach(function (entry) {
+      if (!byId[entry.id]) { byId[entry.id] = { id: entry.id, title: entry.title, organiser: null, captains: [], seen: 0 }; order.push(entry.id); }
+      var g = byId[entry.id];
+      g.seen = Math.max(g.seen, entry.seen || 0);
+      if (entry.role === 'organiser') { if (!g.organiser) g.organiser = entry; }
+      else g.captains.push(entry);
+      if (!g.title && entry.title) g.title = entry.title;
+    });
+    return order.map(function (id) {
+      var g = byId[id];
+      g.primary = g.organiser || g.captains[0];
+      return g;
+    }).sort(function (a, b) { return b.seen - a.seen; });
+  }
+
+  function captainName(entry) { return entry.captain || 'Captain'; }
+
   function render() {
     CA.clear(list);
-    var saved = CA.saved();
-    if (!saved.length) {
+    var all = groups();
+    if (!all.length) {
       list.appendChild(el('div.card.empty', el('p', 'No auctions on this device yet.'), el('p.mt-3', el('a.btn.btn-primary', { href: './' }, 'Create one'))));
       return;
     }
-    saved.forEach(function (entry) {
-      var meta = el('div.row.small.muted', entry.role === 'organiser' ? el('span.pill.pill-warn', 'Organiser') : el('span.pill.pill-accent', 'Captain' + (entry.captain ? ': ' + entry.captain : '')));
-      var title = el('h3', entry.title || entry.id);
+    all.forEach(function (g) {
+      var entry = g.primary;
+      var meta = el('div.row.small.muted');
+      if (g.organiser) meta.appendChild(el('span.pill.pill-warn', 'Organiser'));
+      if (g.captains.length) {
+        meta.appendChild(el('span.pill.pill-accent', (g.captains.length > 1 ? 'Captains: ' : 'Captain: ') + g.captains.map(captainName).join(', ')));
+      }
+      var title = el('h3', g.title || g.id);
       var actions = el('div.row');
-      var item = el('div.past-item', el('div.stack', title, meta), actions);
+      var others = el('div.row.tiny.muted', { hidden: true });
+      var item = el('div.past-item', el('div.stack', title, meta, others), actions);
       list.appendChild(item);
 
       CA.api('summary', { id: entry.id, key: entry.key }).then(function (data) {
@@ -30,23 +58,31 @@
         var status = STATUS[s.status] || [s.status, 'pill'];
         meta.appendChild(el('span', { class: status[1] }, status[0]));
         meta.appendChild(el('span', s.players + ' players · ' + s.captains + ' teams'));
-        meta.appendChild(el('span', CA.dateTime(s.finished_at || s.started_at || s.created_at)));
-        CA.remember({ id: entry.id, key: entry.key, role: s.role, title: s.title, captain: s.captain });
+        var when = s.finished_at ? 'Finished ' : s.started_at ? 'Started ' : 'Created ';
+        meta.appendChild(el('span', when + CA.dateTime(s.finished_at || s.started_at || s.created_at)));
+        CA.remember({ id: entry.id, key: entry.key, role: s.role, title: s.title, captain: s.captain, seen: entry.seen });
         var page = s.status === 'setup' && s.role === 'organiser' ? 'setup.php' : 'room.php';
         actions.appendChild(el('a.btn.btn-sm.btn-primary', { href: CA.link(page, entry.id, entry.key) }, s.status === 'finished' ? 'Final teams' : 'Open'));
         if (s.status !== 'setup') actions.appendChild(el('a.btn.btn-sm', { href: CA.link('results.php', entry.id, entry.key) }, 'Results'));
-        actions.appendChild(forget(entry));
+        actions.appendChild(forget(g));
+        // Captain views saved alongside the main link stay one click away.
+        var extra = g.captains.filter(function (c) { return c !== entry; });
+        if (extra.length) {
+          others.hidden = false;
+          others.appendChild(el('span', 'Open as:'));
+          extra.forEach(function (c) { others.appendChild(el('a', { href: CA.link('room.php', c.id, c.key) }, captainName(c))); });
+        }
       }).catch(function (error) {
         meta.appendChild(el('span.pill', error.status === 403 || error.status === 404 ? 'Link no longer valid' : 'Could not load'));
-        actions.appendChild(forget(entry));
+        actions.appendChild(forget(g));
       });
     });
   }
 
-  function forget(entry) {
+  function forget(g) {
     return el('button.btn.btn-sm.btn-ghost', { type: 'button', title: 'Remove from this list', 'aria-label': 'Remove from this list', onclick: function () {
       if (!window.confirm('Remove this auction from this device? The auction itself is not deleted.')) return;
-      CA.forget(entry.id, entry.key);
+      (g.organiser ? [g.organiser] : []).concat(g.captains).forEach(function (e) { CA.forget(e.id, e.key); });
       render();
     } }, CA.svg(CA.icons.trash, 16));
   }

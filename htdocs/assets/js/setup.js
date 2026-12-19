@@ -58,6 +58,7 @@
     $('#wizard-foot').hidden = false;
     state.reached = state.rows.length ? (state.captains.length >= 2 ? 4 : 2) : 0;
     go(0);
+    renderQuickLinks();
   }).catch(function (error) { fail(error.message); });
 
   function pad(cells) {
@@ -414,6 +415,7 @@
       state.saved = data.setup;
       state.rows = (data.setup.players || []).map(function (p) { return pad(p.cells || []); });
       state.captains = data.setup.captains.map(function (c) { return { id: c.id, name: c.name, team: c.team, color: c.color }; });
+      renderQuickLinks();
       return data.setup;
     });
   }
@@ -428,8 +430,30 @@
   }
 
   function renderLinks() {
+    fillLinks($('#link-list'));
+  }
+
+  // Show/hide captain links from the page header, on any step, once captains are saved.
+  var quickBtn = $('#quick-links-btn');
+  quickBtn.addEventListener('click', function () {
+    var card = $('#quick-links');
+    card.hidden = !card.hidden;
+    renderQuickLinks();
+  });
+
+  function renderQuickLinks() {
+    var card = $('#quick-links');
+    var has = !!(state.saved && state.saved.captains && state.saved.captains.length);
+    quickBtn.hidden = !has;
+    if (!has) card.hidden = true;
+    quickBtn.textContent = card.hidden ? 'Show captain links' : 'Hide captain links';
+    quickBtn.setAttribute('aria-expanded', card.hidden ? 'false' : 'true');
+    if (!card.hidden) fillLinks($('#quick-link-list'));
+  }
+
+  function fillLinks(list) {
     var setup = state.saved;
-    var list = CA.clear($('#link-list'));
+    CA.clear(list);
     if (!setup) return;
     var all = [];
     var orgUrl = CA.link('room.php', params.id, params.key);

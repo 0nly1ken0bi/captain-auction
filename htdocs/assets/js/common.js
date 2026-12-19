@@ -170,7 +170,7 @@
   CA.remember = function (entry) {
     var list = CA.saved().filter(function (x) { return !(x.id === entry.id && x.key === entry.key); });
     var previous = CA.saved().filter(function (x) { return x.id === entry.id && x.key === entry.key; })[0] || {};
-    var merged = Object.assign({}, previous, entry, { seen: Date.now() });
+    var merged = Object.assign({}, previous, entry, { seen: entry.seen || Date.now() });
     list.unshift(merged);
     try { localStorage.setItem(STORE, JSON.stringify(list.slice(0, 100))); } catch (e) {}
   };
