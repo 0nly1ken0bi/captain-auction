@@ -31,8 +31,8 @@ function request_body(): array
     return $data;
 }
 
-/** Refuses an action once a visitor has used it $max times within the window. Visitors are kept only as a keyed hash. */
-function rate_limit(string $bucket, int $max, int $windowMs, string $message): void
+/** Refuses an action once a visitor has $max successful uses within the window. Visitors are kept only as a keyed hash. */
+function rate_check(string $bucket, int $max, int $windowMs, string $message): string
 {
     $visitor = hash_hmac('sha256', (string) ($_SERVER['REMOTE_ADDR'] ?? ''), 'ca-rate|' . (string) config('db.pass', '') . '|' . (string) config('db.name', ''));
     $now = now_ms();
@@ -41,7 +41,13 @@ function rate_limit(string $bucket, int $max, int $windowMs, string $message): v
     if ($used >= $max) {
         respond(['ok' => false, 'error' => $message], 429);
     }
-    db_exec('INSERT INTO ca_rate (bucket, visitor, created_at) VALUES (?, ?, ?)', [$bucket, $visitor, $now]);
+    return $visitor;
+}
+
+/** Counts one successful use of an action against a visitor. */
+function rate_record(string $bucket, string $visitor): void
+{
+    db_exec('INSERT INTO ca_rate (bucket, visitor, created_at) VALUES (?, ?, ?)', [$bucket, $visitor, now_ms()]);
 }
 
 /** Deletes auctions that were set up but never started within 30 days, a few at a time. */
@@ -112,9 +118,11 @@ try {
     switch ($action) {
         case 'create':
             $body = request_body();
-            rate_limit('create', 10, 3600 * 1000, 'Too many new auctions from this connection. Try again in an hour.');
+            $visitor = rate_check('create', 10, 3600 * 1000, 'Too many new auctions from this connection. Try again in an hour.');
             cleanup_stale_setups();
-            respond(['ok' => true] + create_auction((string) ($body['title'] ?? '')));
+            $created = create_auction((string) ($body['title'] ?? ''));
+            rate_record('create', $visitor);
+            respond(['ok' => true] + $created);
 
         case 'setup':
             require_access($auctionId, 'organiser');
