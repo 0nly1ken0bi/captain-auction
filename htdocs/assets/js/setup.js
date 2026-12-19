@@ -318,8 +318,9 @@
         color: prev.color,
         name: $('[data-field="name"]', row).value.trim(),
         team: $('[data-field="team"]', row).value.trim(),
-        bonus: wholeNumber($('[data-field="bonus"]', row).value),
-        overdraft: wholeNumber($('[data-field="overdraft"]', row).value)
+        // Set on the rules step's Advanced tab.
+        bonus: prev.bonus || 0,
+        overdraft: prev.overdraft || 0
       };
     });
   }
@@ -349,14 +350,8 @@
       list.appendChild(el('div.captain-row', { style: c.color ? { '--team': c.color } : null },
         el('span.swatch'),
         el('div.inputs',
-          el('label.mini-field.wide', el('span', 'Captain'),
-            el('input.input', { 'data-field': 'name', maxlength: 60, placeholder: 'Captain ' + (i + 1) + ' name', value: c.name || '', 'aria-label': 'Captain name' })),
-          el('label.mini-field.wide', el('span', 'Team'),
-            el('input.input', { 'data-field': 'team', maxlength: 60, placeholder: 'Team name (optional)', value: c.team || '', 'aria-label': 'Team name' })),
-          el('label.mini-field', { title: 'Extra starting tokens for this captain' }, el('span', 'Bonus tokens'),
-            el('input.input', { 'data-field': 'bonus', type: 'number', inputmode: 'numeric', min: 0, value: c.bonus || 0, 'aria-label': 'Bonus tokens' })),
-          el('label.mini-field', { title: 'How far in total this captain may go over the max-bid cap' }, el('span', 'Overdraft budget'),
-            el('input.input', { 'data-field': 'overdraft', type: 'number', inputmode: 'numeric', min: 0, value: c.overdraft || 0, 'aria-label': 'Overdraft budget' })),
+          el('input.input', { 'data-field': 'name', maxlength: 60, placeholder: 'Captain ' + (i + 1) + ' name', value: c.name || '', 'aria-label': 'Captain name' }),
+          el('input.input', { 'data-field': 'team', maxlength: 60, placeholder: 'Team name (optional)', value: c.team || '', 'aria-label': 'Team name' }),
           remove)));
     });
   }
@@ -377,6 +372,45 @@
     });
   });
   $$('[data-setting]').forEach(function (input) { input.addEventListener('input', function () { readSettings(); rulesNote(); }); });
+
+  // Basic / Advanced tabs on the rules step.
+  function showTab(name) {
+    ['basic', 'advanced'].forEach(function (t) {
+      $('#tab-btn-' + t).setAttribute('aria-selected', t === name ? 'true' : 'false');
+      $('#tab-' + t).hidden = t !== name;
+    });
+  }
+  $('#tab-btn-basic').addEventListener('click', function () { showTab('basic'); });
+  $('#tab-btn-advanced').addEventListener('click', function () { showTab('advanced'); });
+
+  function renderHandicaps() {
+    var body = CA.clear($('#handicap-list'));
+    state.captains.forEach(function (c) {
+      function numberInput(field, label) {
+        var input = el('input.input', { type: 'number', inputmode: 'numeric', min: 0, value: c[field] || 0, 'aria-label': label + ' for ' + (c.name || 'captain') });
+        input.addEventListener('input', function () { c[field] = wholeNumber(input.value); rulesNote(); });
+        return input;
+      }
+      body.appendChild(el('tr',
+        el('td', el('span.swatch', { style: c.color ? { '--team': c.color } : null }), c.name || '(no name)'),
+        el('td.num', numberInput('bonus', 'Bonus tokens')),
+        el('td.num', numberInput('overdraft', 'Overdraft budget'))));
+    });
+  }
+
+  /** How many advanced options are switched on, shown as a badge on the Advanced tab. */
+  function advancedBadge() {
+    var st = state.settings;
+    var n = 0;
+    if (st.max_bid_pct > 0) n++;
+    if (st.overdraft_max > 0) n++;
+    if (typeof st.sub_column === 'number' && st.sub_column >= 0) n++;
+    if (st.allow_reject) n++;
+    if (state.captains.some(function (c) { return c.bonus > 0 || c.overdraft > 0; })) n++;
+    var badge = $('#advanced-badge');
+    badge.hidden = !n;
+    badge.textContent = n ? n + ' on' : '';
+  }
 
   $('#overdraft-penalty').addEventListener('input', function () { readSettings(); rulesNote(); });
   $('#sub-col').addEventListener('change', function () { readSettings(); rulesNote(); });
@@ -420,6 +454,7 @@
     });
     $('#overdraft-penalty').value = state.settings.overdraft_penalty || '';
     $('#allow-reject').checked = !!state.settings.allow_reject;
+    renderHandicaps();
     readSettings();
     rulesNote();
   }
@@ -452,31 +487,30 @@
     if (pct > 0) {
       var capFor = function (c) { return Math.max(st.min_bid || 1, Math.floor((start + (c.bonus || 0)) * pct / 100)); };
       var caps = state.captains.filter(function (c) { return c.name; }).map(function (c) { return c.name + ' ' + CA.num(capFor(c)); });
-      lines.push('Max bid per player (' + pct + '% of their own starting tokens): ' + caps.join(', ') + '. Bids above the cap are refused.');
+      lines.push('Max bid per player: ' + caps.join(', ') + '.');
     }
     if ((st.overdraft_max || 0) > 0) {
       if (pct <= 0) {
-        lines.push('Overdrafts only work with a max bid cap. Set the max bid % above, or overdrafts do nothing.');
+        lines.push('Overdrafts need a max bid % to go over.');
       } else {
         var budgets = state.captains.filter(function (c) { return c.overdraft > 0; });
-        lines.push(budgets.length
-          ? 'Overdraft budgets (step 3): ' + budgets.map(function (c) { return c.name + ' ' + CA.num(c.overdraft); }).join(', ') + '. Each captain can overdraft up to ' + st.overdraft_max + ' time' + (st.overdraft_max === 1 ? '' : 's') + '.'
-          : 'No captain has an overdraft budget yet. Set one per captain in step 3.');
+        if (!budgets.length) lines.push('No captain has an overdraft budget yet. Set one in the handicaps table.');
         if (!st.overdraft_penalty) lines.push('Write a penalty so overdrafts have a real cost.');
       }
     }
     var sub = st.sub_column;
     if (typeof sub === 'number' && sub >= 0) {
       var willing = poolRows().filter(function (r) { return isYes(r[sub]); }).length;
-      lines.push(willing + ' of ' + poolRows().length + ' players answered yes in "' + state.labels[sub] + '". If they don\'t sell in round 1 they are set aside, then fill empty slots first at the end.');
+      lines.push(willing + ' of ' + poolRows().length + ' players are willing subs.');
     } else {
       var guess = guessSubColumn();
-      if (guess >= 0) lines.push('The "' + state.labels[guess] + '" column looks like substitute answers. Pick it above to use the sub pool.');
+      if (guess >= 0) lines.push('Tip: "' + state.labels[guess] + '" looks like a substitute column.');
     }
     var note = $('#options-note');
     note.hidden = !lines.length;
     note.textContent = lines.join(' ');
     $('#reject-warn').hidden = !st.allow_reject;
+    advancedBadge();
   }
 
   // ------------------------------------------------------------ save + step 5: links
