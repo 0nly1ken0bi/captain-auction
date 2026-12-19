@@ -347,5 +347,56 @@ check(!$round2Subs, 'set-aside subs skip the extra rounds');
 $freePicks = array_filter($history['players'], fn ($p) => $p['status'] === 'free');
 check(count($freePicks) === 2 && !array_filter($freePicks, fn ($p) => !$p['sub_ok']), 'set-aside subs fill the empty slots first');
 
+// ------------------------------------------------------------------ retention and deletion
+$day = 86400 * 1000;
+function auction_rows(string $id): int
+{
+    $total = (int) db_value('SELECT COUNT(*) FROM ca_auctions WHERE id = ?', [$id]);
+    foreach (['ca_bids', 'ca_events', 'ca_lots', 'ca_players', 'ca_captains'] as $table) {
+        $total += (int) db_value("SELECT COUNT(*) FROM {$table} WHERE auction_id = ?", [$id]);
+    }
+    return $total;
+}
+function sweep(): void
+{
+    $guard = 0;
+    while (cleanup_old_auctions() > 0 && $guard++ < 100) {
+    }
+}
+
+// The organiser deletes an auction: every row goes and the links stop working.
+[$created] = setup_auction('live', 4, ['start_tokens' => 100, 'team_size' => 1, 'min_bid' => 10]);
+check(auction_rows($created['id']) > 1, 'auction has rows before deleting');
+delete_auction($created['id']);
+check(auction_rows($created['id']) === 0, 'delete removes the auction, captains, players, lots, bids and events');
+check(resolve_access($created['id'], $created['key']) === null, 'organiser link stops working after delete');
+
+// The sub-pool auction above is finished: kept for 90 days after it finished.
+$finished = $id;
+$finishedAt = (int) db_value('SELECT finished_at FROM ca_auctions WHERE id = ?', [$finished]);
+check(auction_summary($finished, organiser())['delete_at'] === $finishedAt + 90 * $day, 'finished auction is due for deletion 90 days after it finished');
+clock($finishedAt);
+$stale = create_auction('Never started')['id'];
+check(auction_summary($stale, organiser())['delete_at'] === $finishedAt + 30 * $day, 'unstarted auction is due 30 days after it was created');
+[$abandonedCreated] = setup_auction('live', 4, ['start_tokens' => 100, 'team_size' => 1, 'min_bid' => 10]);
+$abandoned = $abandonedCreated['id'];
+start_auction($abandoned);
+$abandonedLast = (int) db_value('SELECT updated_at FROM ca_auctions WHERE id = ?', [$abandoned]);
+
+clock($finishedAt + 29 * $day);
+sweep();
+check(auction_rows($stale) > 0 && auction_rows($finished) > 0 && auction_rows($abandoned) > 0, 'nothing deleted before its time');
+clock($finishedAt + 31 * $day);
+sweep();
+check(auction_rows($stale) === 0, 'unstarted auction deleted after 30 days');
+check(auction_rows($finished) > 0, 'finished auction still kept after 31 days');
+clock($finishedAt + 90 * $day - 1);
+sweep();
+check(auction_rows($finished) > 0, 'finished auction kept until 90 days have passed');
+clock(max($finishedAt, $abandonedLast) + 90 * $day + 1);
+sweep();
+check(auction_rows($finished) === 0, 'finished auction deleted after 90 days');
+check(auction_rows($abandoned) === 0, 'auction left running is deleted 90 days after its last activity');
+
 echo "{$checks} checks, {$failures} failed\n";
 exit($failures ? 1 : 0);

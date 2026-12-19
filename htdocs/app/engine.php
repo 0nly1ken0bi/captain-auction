@@ -1187,6 +1187,7 @@ function auction_history(string $auctionId, array $access): array
             'created_at'  => (int) $auction['created_at'],
             'started_at'  => $auction['started_at'] === null ? null : (int) $auction['started_at'],
             'finished_at' => $auction['finished_at'] === null ? null : (int) $auction['finished_at'],
+            'delete_at'   => auction_delete_at($auction),
         ],
         'me'       => $access,
         'columns'  => $columns,
@@ -1198,7 +1199,7 @@ function auction_history(string $auctionId, array $access): array
 
 function auction_summary(string $auctionId, array $access): array
 {
-    $auction = db_one('SELECT id, title, status, mode, created_at, started_at, finished_at FROM ca_auctions WHERE id = ?', [$auctionId]);
+    $auction = db_one('SELECT id, title, status, mode, created_at, started_at, finished_at, updated_at FROM ca_auctions WHERE id = ?', [$auctionId]);
     if (!$auction) {
         throw new AuctionError('This auction does not exist.');
     }
@@ -1214,5 +1215,56 @@ function auction_summary(string $auctionId, array $access): array
         'players'     => (int) db_value('SELECT COUNT(*) FROM ca_players WHERE auction_id = ?', [$auctionId]),
         'role'        => $access['role'],
         'captain'     => $access['captain_id'] === null ? null : db_value('SELECT name FROM ca_captains WHERE id = ?', [$access['captain_id']]),
+        'delete_at'   => auction_delete_at($auction),
     ];
+}
+
+// ---------------------------------------------------------------- retention
+
+/** Auctions that never start are removed this long after they were created. */
+const CA_KEEP_SETUP_DAYS = 30;
+/** Started auctions are removed this long after they finish (or after their last activity if never finished). */
+const CA_KEEP_DAYS = 90;
+
+/** When this auction will be removed automatically (Unix ms). */
+function auction_delete_at(array $auction): int
+{
+    $day = 86400 * 1000;
+    if ($auction['status'] === 'setup') {
+        return (int) $auction['created_at'] + CA_KEEP_SETUP_DAYS * $day;
+    }
+    $last = $auction['finished_at'] ?? $auction['updated_at'] ?? $auction['started_at'] ?? $auction['created_at'];
+    return (int) $last + CA_KEEP_DAYS * $day;
+}
+
+/** Removes an auction and everything recorded about it: captains, players, lots, bids and the history. */
+function delete_auction(string $auctionId): void
+{
+    db_transaction(function () use ($auctionId) {
+        foreach (['ca_bids', 'ca_events', 'ca_lots', 'ca_players', 'ca_captains'] as $table) {
+            db_exec("DELETE FROM {$table} WHERE auction_id = ?", [$auctionId]);
+        }
+        db_exec('DELETE FROM ca_auctions WHERE id = ?', [$auctionId]);
+    });
+}
+
+/**
+ * Deletes expired auctions a few at a time: never started after 30 days, everything else 90 days
+ * after it finished (or after its last activity, for one that was left running). Returns how many went.
+ */
+function cleanup_old_auctions(?int $now = null): int
+{
+    $now ??= now_ms();
+    $day = 86400 * 1000;
+    $ids = array_column(db_all(
+        "SELECT id FROM ca_auctions
+          WHERE (status = 'setup' AND created_at < ?)
+             OR (status <> 'setup' AND COALESCE(finished_at, updated_at) < ?)
+          LIMIT 20",
+        [$now - CA_KEEP_SETUP_DAYS * $day, $now - CA_KEEP_DAYS * $day]
+    ), 'id');
+    foreach ($ids as $id) {
+        delete_auction($id);
+    }
+    return count($ids);
 }

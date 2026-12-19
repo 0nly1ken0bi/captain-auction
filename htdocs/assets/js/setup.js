@@ -59,6 +59,10 @@
     state.reached = state.rows.length ? (state.captains.length >= 2 ? 4 : 2) : 0;
     go(0);
     renderQuickLinks();
+    var del = $('#delete-btn');
+    del.hidden = false;
+    del.title = 'Remove this auction and its player list from the server. Auctions that never start are deleted automatically 30 days after they were created.';
+    del.addEventListener('click', function () { CA.deleteAuction(params.id, params.key, state.title, del); });
   }).catch(function (error) { fail(error.message); });
 
   function captainFromServer(c) {
@@ -201,6 +205,53 @@
     renderPlayers();
   }
 
+  // ------------------------------------------------------------ privacy: spot personal columns
+
+  var SENSITIVE_LABEL = /e-?mail|phone|mobile|whats ?app|telephone|\btel\b|address|post ?code|zip|birth|\bdob\b|\bage\b|real name|full name|first name|last name|surname|given name|family name/i;
+  var EMAIL_VALUE = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
+  var PHONE_VALUE = /^\+?[\d\s().-]{8,}$/;
+
+  /** Columns that look like they hold emails, phone numbers, real names, ages or addresses (never the name column). */
+  function sensitiveColumns() {
+    return state.labels.map(function (label, i) { return i; }).filter(function (i) {
+      if (i === state.nameIndex) return false;
+      if (SENSITIVE_LABEL.test(state.labels[i])) return true;
+      var sample = state.rows.slice(0, 40).map(function (r) { return (r[i] || '').trim(); }).filter(Boolean);
+      if (!sample.length) return false;
+      var emails = sample.filter(function (v) { return EMAIL_VALUE.test(v); }).length;
+      var phones = sample.filter(function (v) { return PHONE_VALUE.test(v) && v.replace(/\D/g, '').length >= 8; }).length;
+      return emails >= sample.length / 2 || phones >= sample.length / 2;
+    });
+  }
+
+  function checkSensitive() {
+    var box = $('#sensitive-warn');
+    var cols = state.rows.length ? sensitiveColumns() : [];
+    box.hidden = !cols.length;
+    if (!cols.length) { CA.clear(box); return; }
+    var names = cols.map(function (i) { return '"' + state.labels[i] + '"'; }).join(', ');
+    var remove = el('button.btn.btn-sm', { type: 'button' }, cols.length === 1 ? 'Remove this column' : 'Remove these columns');
+    remove.addEventListener('click', function () {
+      dropColumns(cols);
+      CA.toast('Removed ' + cols.length + ' column' + (cols.length === 1 ? '' : 's') + '. They will not be uploaded.', 'good');
+      renderPlayers();
+    });
+    CA.clear(box).appendChild(el('div.stack',
+      el('div', el('b', 'This list looks like it has personal details: '), names + '. The draft doesn\'t need these, and they would be stored on the server with the auction.'),
+      el('div.row', remove, el('span.tiny', 'or remove them from your sheet and upload it again.'))));
+  }
+
+  /** Removes columns from the loaded list before anything is uploaded. */
+  function dropColumns(drop) {
+    var keep = state.labels.map(function (l, i) { return i; }).filter(function (i) { return drop.indexOf(i) < 0; });
+    var remap = {};
+    keep.forEach(function (oldIndex, newIndex) { remap[oldIndex] = newIndex; });
+    state.labels = keep.map(function (i) { return state.labels[i]; });
+    state.rows = state.rows.map(function (r) { return keep.map(function (i) { return r[i] === undefined ? '' : r[i]; }); });
+    state.nameIndex = remap[state.nameIndex] !== undefined ? remap[state.nameIndex] : 0;
+    state.visible = state.visible.filter(function (i) { return remap[i] !== undefined; }).map(function (i) { return remap[i]; });
+  }
+
   function guessNameColumn() {
     var scores = state.labels.map(function (label, i) {
       var l = label.toLowerCase();
@@ -230,6 +281,7 @@
   function renderPlayers() {
     var preview = $('#players-preview');
     preview.hidden = !state.rows.length;
+    checkSensitive();
     if (!state.rows.length) return;
     $('#players-count').textContent = state.rows.length + ' players, ' + state.labels.length + ' columns';
     var table = CA.clear($('#preview-table'));

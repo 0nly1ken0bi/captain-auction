@@ -23,6 +23,7 @@ A simple, no-login player draft auction. Upload a CSV of players, add your capta
 - **Substitute pool**: pick a "willing to sub" column. Willing subs who don't sell in round 1 skip the extra rounds and fill empty slots first at the end.
 - **History**: every bid and sale is recorded. Download the results as CSV (players and teams, full bid log) or JSON.
 - **Two themes**: dark esports and clean light. Works on phones.
+- **Privacy built in**: organiser delete button, automatic deletion 90 days after an auction finishes, and a warning when an uploaded CSV has personal-data columns (see Privacy below).
 
 ## Requirements
 
@@ -60,6 +61,13 @@ printf '#!/usr/bin/env bash\nexec bash deploy/check_no_secrets.sh --staged\n' > 
 ## Privacy
 
 Links are the only access control, so share captain links privately. Captains only see the player columns the organiser chose to show. Auctions are listed per browser (Past auctions), never publicly.
+
+- **Retention**: auctions that never start are deleted after 30 days. Finished auctions are deleted 90 days after they finish. Auctions left running are deleted 90 days after their last activity. The cleanup runs on normal requests (no cron needed).
+- **Delete**: the organiser can delete an auction at any time from the setup page or the results page.
+- **Upload warning**: the setup page reminds organisers to upload only what the draft needs. It flags columns that look like emails, phone numbers, real names or ages, and offers to remove them before anything is saved.
+- The site has a privacy page (`privacy.php`) and a short terms page (`terms.php`). Both are linked in the footer.
+
+The footer also shows the build number: the GitHub Actions run number and commit, stamped into `htdocs/app/build.json` at deploy time. Running locally, it shows "Build: local".
 
 ## License
 

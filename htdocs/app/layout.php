@@ -16,6 +16,24 @@ function asset(string $path): string
     return $path . '?v=' . (is_file($file) ? filemtime($file) : '1');
 }
 
+/** Public repository: source, build history and the place to ask for help or removal. */
+const CA_REPO_URL = 'https://github.com/0nly1ken0bi/captain-auction';
+
+/** The deployed build, stamped by the deploy workflow into app/build.json. Local copies have none. */
+function build_info(): ?array
+{
+    $file = __DIR__ . '/build.json';
+    $data = is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
+    if (!is_array($data) || !isset($data['run'])) {
+        return null;
+    }
+    return [
+        'run' => (int) $data['run'],
+        'sha' => preg_replace('/[^0-9a-f]/', '', (string) ($data['sha'] ?? '')),
+        'at'  => preg_replace('/[^0-9-]/', '', (string) ($data['at'] ?? '')),
+    ];
+}
+
 function page_start(string $title, string $pageName): void
 {
     header('Content-Type: text/html; charset=utf-8');
@@ -67,7 +85,18 @@ function page_start(string $title, string $pageName): void
 
 function page_end(array $scripts = []): void
 {
+    $build = build_info();
     ?>
+<footer class="site-foot">
+  <a href="privacy.php">Privacy</a>
+  <a href="terms.php">Terms</a>
+  <a href="<?= e(CA_REPO_URL) ?>/issues" target="_blank" rel="noopener">Help</a>
+  <?php if ($build): ?>
+  <a class="build" href="<?= e(CA_REPO_URL . '/commit/' . $build['sha']) ?>" target="_blank" rel="noopener" title="<?= e('Deployed ' . $build['at']) ?>">Build #<?= $build['run'] ?> · <?= e($build['sha']) ?></a>
+  <?php else: ?>
+  <span class="build">Build: local</span>
+  <?php endif; ?>
+</footer>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <script src="<?= e(asset('assets/js/common.js')) ?>"></script>
 <?php foreach ($scripts as $script): ?>

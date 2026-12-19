@@ -10,7 +10,10 @@ page_start('Set up', 'setup');
         <p class="eyebrow">Organiser setup</p>
         <h1 class="page-title" id="setup-title">Loading...</h1>
       </div>
-      <button type="button" class="btn btn-sm" id="quick-links-btn" aria-controls="quick-links" aria-expanded="false" hidden>Show captain links</button>
+      <div class="row">
+        <button type="button" class="btn btn-sm" id="quick-links-btn" aria-controls="quick-links" aria-expanded="false" hidden>Show captain links</button>
+        <button type="button" class="btn btn-sm btn-danger" id="delete-btn" hidden>Delete auction</button>
+      </div>
     </div>
 
     <section class="card card-tight stack" id="quick-links" hidden>
@@ -37,6 +40,10 @@ page_start('Set up', 'setup');
         <h2 class="section-title">Upload your player list</h2>
         <p class="muted small">A CSV file with one player per row and a header row. Google Sheets: File, Download, Comma-separated values.</p>
       </div>
+      <div class="notice notice-warn small" id="privacy-tip">
+        <b>Only upload what the draft needs.</b> Usually that's in-game names, ranks and roles. Delete columns with emails, real names, phone numbers or ages from your sheet first. Captains only see the columns you pick, but everything you upload is stored until the auction is deleted (90 days after it finishes, or sooner if you delete it). <a href="privacy.php" target="_blank" rel="noopener">Privacy</a>
+      </div>
+      <div class="notice notice-bad small" id="sensitive-warn" hidden></div>
       <label class="dropzone" id="dropzone">
         <input type="file" id="csv-file" accept=".csv,text/csv,.tsv,text/tab-separated-values,text/plain" class="sr-only">
         <span id="drop-icon"></span>

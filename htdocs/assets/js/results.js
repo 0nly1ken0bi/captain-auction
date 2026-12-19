@@ -47,6 +47,12 @@
     $('#res-sub').textContent = (h.auction.finished_at ? 'Finished ' + CA.dateTime(h.auction.finished_at) + ' · ' : '') +
       (h.auction.mode === 'sealed' ? 'Sealed bids' : 'Live bidding') + ' · ' + drafted.length + ' of ' + h.players.length + ' players drafted · ' + CA.num(spent) + ' tokens spent';
     $('#back-room').href = CA.link('room.php', params.id, params.key);
+    $('#retention').textContent = h.auction.status === 'finished' ? CA.retentionText(h.auction.delete_at) : 'Auctions are deleted automatically 90 days after they finish.';
+    if (h.me && h.me.role === 'organiser') {
+      var del = $('#delete-btn');
+      $('#delete-card').hidden = false;
+      del.onclick = function () { CA.deleteAuction(params.id, params.key, h.auction.title, del); };
+    }
 
     // Teams
     var teams = CA.clear($('#res-teams'));

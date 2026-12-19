@@ -1,0 +1,36 @@
+<?php
+declare(strict_types=1);
+require __DIR__ . '/app/layout.php';
+page_start('Terms', 'legal');
+?>
+<main class="wrap wrap-narrow">
+  <article class="card legal">
+    <p class="eyebrow">Last updated 19 December 2026</p>
+    <h1 class="page-title">Terms</h1>
+    <p>By using Captain Auction you agree to these terms. They are short on purpose.</p>
+
+    <h2>Free, as-is</h2>
+    <p>The site is a free hobby project, provided as-is with no guarantee. It can be slow, go down, or lose data. Download your results when an auction ends if you need to keep them.</p>
+
+    <h2>Pretend tokens only</h2>
+    <p>Tokens are pretend money for a team draft. Don't use the site for real-money auctions, betting or selling anything.</p>
+
+    <h2>Your uploads</h2>
+    <ul>
+      <li>Only upload player lists you are allowed to share, and only the details the draft needs.</li>
+      <li>No hateful, illegal or harassing content in auction, team, captain or player names.</li>
+      <li>Keep your links private. Anyone with a link can act as its owner.</li>
+    </ul>
+
+    <h2>Deletion</h2>
+    <p>Auctions are deleted automatically as described on the <a href="privacy.php">privacy page</a>. Auctions that break these terms may be removed earlier.</p>
+
+    <h2>Liability</h2>
+    <p>As far as the law allows, the people who run the site are not responsible for losses that come from using it, including lost data or the result of a draft.</p>
+
+    <h2>Questions</h2>
+    <p><a href="<?= e(CA_REPO_URL) ?>/issues" target="_blank" rel="noopener">Open an issue on GitHub</a>. Issues are public, so don't include personal details.</p>
+  </article>
+</main>
+<?php
+page_end();

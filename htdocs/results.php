@@ -19,7 +19,7 @@ page_start('Results', 'results');
 
     <section class="card card-tight stack">
       <h2 class="section-title">Download the data</h2>
-      <p class="muted small">Keep a copy of everything: every player and where they went, every bid, and the full record in one file.</p>
+      <p class="muted small">Keep a copy of everything: every player and where they went, every bid, and the full record in one file. <span id="retention"></span></p>
       <div class="row">
         <button type="button" class="btn btn-primary" id="dl-players"></button>
         <button type="button" class="btn" id="dl-events"></button>
@@ -45,6 +45,12 @@ page_start('Results', 'results');
     <section class="card card-tight stack">
       <div class="row row-between"><h2 class="section-title">Full bid log</h2><span class="tiny muted" id="log-count"></span></div>
       <div class="table-wrap"><table class="data" id="log-table"></table></div>
+    </section>
+
+    <section class="card card-tight stack" id="delete-card" hidden>
+      <h2 class="section-title">Delete this auction</h2>
+      <p class="muted small">Removes the players, captains, teams, bids and history from the server for good, and every link to it stops working. Download the data above first if you want to keep a copy.</p>
+      <div class="row"><button type="button" class="btn btn-danger" id="delete-btn">Delete auction</button></div>
     </section>
   </div>
 </main>

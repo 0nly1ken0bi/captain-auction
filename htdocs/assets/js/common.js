@@ -178,6 +178,27 @@
     var list = CA.saved().filter(function (x) { return !(x.id === id && x.key === key); });
     try { localStorage.setItem(STORE, JSON.stringify(list)); } catch (e) {}
   };
+  /** Drops every saved link for an auction (organiser and captain links alike). */
+  CA.forgetAuction = function (id) {
+    var list = CA.saved().filter(function (x) { return x.id !== id; });
+    try { localStorage.setItem(STORE, JSON.stringify(list)); } catch (e) {}
+  };
+
+  /** Organiser only: deletes the auction and everything recorded about it, then goes to Past auctions. */
+  CA.deleteAuction = function (id, key, title, button) {
+    if (!window.confirm('Delete "' + (title || 'this auction') + '" for everyone?\n\nThe players, captains, teams, bids and history are removed from the server for good, and every link to it stops working. Download the results first if you want a copy.')) return;
+    if (button) button.disabled = true;
+    CA.api('delete', { id: id, key: key, body: {} }).then(function () {
+      CA.forgetAuction(id);
+      location.href = 'history.php';
+    }).catch(function (error) {
+      if (button) button.disabled = false;
+      CA.toast(error.message, 'bad');
+    });
+  };
+  CA.retentionText = function (deleteAt) {
+    return deleteAt ? 'Kept until ' + new Date(deleteAt).toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' }) + ', then deleted automatically.' : '';
+  };
 
   // ------------------------------------------------------------ feedback
 

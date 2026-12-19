@@ -58,6 +58,12 @@ jobs:
             touch -d "@$(git log -1 --format=%ct -- "$f")" "$f"
           done
 
+      # The footer shows which build is live: the Actions run number plus the short commit.
+      - name: Stamp the build number
+        run: |
+          printf '{"run":%s,"sha":"%s","at":"%s"}\n' "${{ github.run_number }}" "${GITHUB_SHA::7}" "$(date -u +%Y-%m-%d)" > htdocs/app/build.json
+          cat htdocs/app/build.json
+
       - name: Write production config.php from secrets
         env:
           BASE_URL: ${{ secrets.BASE_URL }}
@@ -94,12 +100,19 @@ jobs:
           fi
           REMOTE_DIR="/$EXPECTED_HOST/htdocs"
           echo "Uploading to $REMOTE_DIR"
-          if ! timeout 60 lftp -c "
-            set ftp:ssl-force yes; set ftp:ssl-protect-data yes; set ftp:ssl-protect-list yes; set ftp:passive-mode yes; set ftp:use-feat no;
-            open -u '$FTP_USER','$FTP_PASS' '$FTP_HOST';
-            cd $REMOTE_DIR;
-          "; then
-            echo "Refusing to deploy: $REMOTE_DIR does not exist on the server. Check the domain in the hosting panel."
+          # The host's FTP sometimes hangs on the first connect, so the folder check gets three tries.
+          found=""
+          for probe in 1 2 3; do
+            if timeout 60 lftp -c "
+              set ftp:ssl-force yes; set ftp:ssl-protect-data yes; set ftp:ssl-protect-list yes; set ftp:passive-mode yes; set ftp:use-feat no;
+              open -u '$FTP_USER','$FTP_PASS' '$FTP_HOST';
+              cd $REMOTE_DIR;
+            "; then found=1; break; fi
+            echo "Folder check $probe failed, retrying..."
+            sleep 10
+          done
+          if [ -z "$found" ]; then
+            echo "Refusing to deploy: could not open $REMOTE_DIR on the server after 3 tries. Check the domain in the hosting panel."
             exit 1
           fi
           for attempt in 1 2 3; do

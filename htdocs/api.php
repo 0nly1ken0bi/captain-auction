@@ -50,26 +50,14 @@ function rate_record(string $bucket, string $visitor): void
     db_exec('INSERT INTO ca_rate (bucket, visitor, created_at) VALUES (?, ?, ?)', [$bucket, $visitor, now_ms()]);
 }
 
-/** Deletes auctions that were set up but never started within 30 days, a few at a time. */
-function cleanup_stale_setups(): void
-{
-    $cutoff = now_ms() - 30 * 86400 * 1000;
-    $ids = array_column(db_all("SELECT id FROM ca_auctions WHERE status = 'setup' AND created_at < ? LIMIT 20", [$cutoff]), 'id');
-    foreach ($ids as $id) {
-        db_transaction(function () use ($id) {
-            foreach (['ca_bids', 'ca_events', 'ca_lots', 'ca_players', 'ca_captains'] as $table) {
-                db_exec("DELETE FROM {$table} WHERE auction_id = ?", [$id]);
-            }
-            db_exec("DELETE FROM ca_auctions WHERE id = ? AND status = 'setup'", [$id]);
-        });
-    }
-}
-
 function require_access(string $auctionId, ?string $role = null): array
 {
     $access = resolve_access($auctionId, (string) ($_SERVER['HTTP_X_AUCTION_KEY'] ?? ''));
     if (!$access) {
-        respond(['ok' => false, 'error' => 'This link is not valid for this auction.'], 403);
+        $gone = !db_value('SELECT 1 FROM ca_auctions WHERE id = ?', [$auctionId]);
+        respond(['ok' => false, 'gone' => $gone, 'error' => $gone
+            ? 'This auction no longer exists. The organiser deleted it, or it expired (auctions are removed 90 days after they finish).'
+            : 'This link is not valid for this auction.'], $gone ? 404 : 403);
     }
     if ($role !== null && $access['role'] !== $role) {
         respond(['ok' => false, 'error' => $role === 'organiser' ? 'Only the organiser can do that.' : 'Only captains can bid.'], 403);
@@ -110,7 +98,7 @@ try {
     $action = (string) ($_GET['action'] ?? '');
     $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
     $auctionId = preg_replace('/[^A-Za-z0-9]/', '', (string) ($_GET['a'] ?? ''));
-    $writes = ['create', 'save_setup', 'start', 'bid', 'sealed', 'control', 'ready'];
+    $writes = ['create', 'save_setup', 'start', 'bid', 'sealed', 'control', 'ready', 'delete'];
     if (in_array($action, $writes, true) && $method !== 'POST') {
         respond(['ok' => false, 'error' => 'Use POST.'], 405);
     }
@@ -119,7 +107,7 @@ try {
         case 'create':
             $body = request_body();
             $visitor = rate_check('create', 10, 3600 * 1000, 'Too many new auctions from this connection. Try again in an hour.');
-            cleanup_stale_setups();
+            cleanup_old_auctions();
             $created = create_auction((string) ($body['title'] ?? ''));
             rate_record('create', $visitor);
             respond(['ok' => true] + $created);
@@ -186,8 +174,15 @@ try {
             respond(['ok' => true, 'history' => history_for_viewer(auction_history($auctionId, $access), $access)]);
 
         case 'summary':
+            // The Past auctions page asks for summaries, so expired auctions also get cleared here, not only on create.
+            cleanup_old_auctions();
             $access = require_access($auctionId);
             respond(['ok' => true, 'summary' => auction_summary($auctionId, $access)]);
+
+        case 'delete':
+            require_access($auctionId, 'organiser');
+            delete_auction($auctionId);
+            respond(['ok' => true]);
 
         default:
             respond(['ok' => false, 'error' => 'Unknown action.'], 404);
