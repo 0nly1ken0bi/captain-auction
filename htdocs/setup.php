@@ -122,43 +122,89 @@ page_start('Set up', 'setup');
       </div>
 
       <div class="stack" id="tab-advanced" role="tabpanel" aria-labelledby="tab-btn-advanced" hidden>
-        <p class="muted small">Optional. Leave everything here alone for a normal auction.</p>
+        <p class="muted small">All optional. Each one is separate: switch on only what you need.</p>
 
-        <div class="adv-group">
-          <div class="adv-head"><b>Bid cap</b><span class="muted small">Limit one bid to a % of each captain's own starting tokens.</span></div>
-          <div class="adv-row">
-            <label class="field"><span>Max bid</span>
-              <span class="input-suffix"><input class="input" type="number" inputmode="numeric" data-setting="max_bid_pct" min="0" max="100" placeholder="0"><i>%</i></span>
-              <small class="muted">0 = no cap</small></label>
-            <label class="field"><span>Overdrafts</span>
-              <input class="input" type="number" inputmode="numeric" data-setting="overdraft_max" min="0" max="20" placeholder="0">
-              <small class="muted">times a captain may go over the cap</small></label>
-            <label class="field grow"><span>Overdraft penalty</span>
-              <input class="input" type="text" id="overdraft-penalty" maxlength="200" placeholder="e.g. loses one map vote">
-              <small class="muted">shown on their team and in the results</small></label>
+        <div class="opt-list">
+          <!-- Max bid per player -->
+          <div class="opt-card" data-opt="cap">
+            <label class="opt-top">
+              <svg class="glyph" viewBox="0 0 64 40" aria-hidden="true"><rect x="6" y="26" width="11" height="10" rx="2"/><rect x="22" y="19" width="11" height="17" rx="2"/><rect class="hl" x="38" y="12" width="11" height="24" rx="2"/><path class="hl dash" d="M2 12h60"/><text class="txt hl-txt" x="52" y="9">%</text></svg>
+              <span class="opt-text"><b>Max bid per player</b><span>No single bid can go over a set share of a captain's starting tokens, so nobody blows everything on one star.</span></span>
+              <span class="switch"><input type="checkbox" data-opt-toggle="cap" aria-label="Max bid per player"><i></i></span>
+            </label>
+            <div class="opt-body" hidden>
+              <label class="field"><span>Max bid</span>
+                <span class="input-suffix"><input class="input" type="number" inputmode="numeric" data-setting="max_bid_pct" min="1" max="100"><i>%</i></span>
+                <small class="muted">of each captain's own starting tokens</small></label>
+              <p class="opt-note" id="cap-note"></p>
+            </div>
+          </div>
+
+          <!-- Overdraft -->
+          <div class="opt-card" data-opt="overdraft">
+            <label class="opt-top">
+              <svg class="glyph" viewBox="0 0 64 40" aria-hidden="true"><rect x="6" y="20" width="11" height="16" rx="2"/><rect x="22" y="16" width="11" height="20" rx="2"/><rect class="hl fill" x="22" y="5" width="11" height="11"/><path class="hl" d="M22 16V5h11v11"/><path class="thin dash" d="M2 16h36"/><path class="hl" d="M50 33l6-12 6 12z"/><path class="hl" d="M56 25v3"/></svg>
+              <span class="opt-text"><b>Overdraft with a penalty</b><span>A captain may go over the max bid a few times, but each time costs them a penalty you choose.</span></span>
+              <span class="switch"><input type="checkbox" data-opt-toggle="overdraft" aria-label="Overdraft with a penalty"><i></i></span>
+            </label>
+            <p class="opt-needs" id="od-needs">Switch on Max bid per player first.</p>
+            <div class="opt-body" hidden>
+              <div class="adv-row">
+                <label class="field"><span>Times allowed</span>
+                  <input class="input" type="number" inputmode="numeric" data-setting="overdraft_max" min="1" max="20">
+                  <small class="muted">per captain</small></label>
+                <label class="field grow"><span>Penalty</span>
+                  <input class="input" type="text" id="overdraft-penalty" maxlength="200" placeholder="e.g. loses one map vote">
+                  <small class="muted">shown on their team and in the results</small></label>
+              </div>
+              <table class="data adv-table">
+                <thead><tr><th>Captain</th><th class="num">Overdraft budget</th></tr></thead>
+                <tbody id="od-list"></tbody>
+              </table>
+              <p class="opt-note" id="od-note"></p>
+            </div>
+          </div>
+
+          <!-- Bonus tokens -->
+          <div class="opt-card" data-opt="bonus">
+            <label class="opt-top">
+              <svg class="glyph" viewBox="0 0 64 40" aria-hidden="true"><ellipse cx="22" cy="31" rx="13" ry="4.5"/><path d="M9 31v-6M35 31v-6"/><ellipse cx="22" cy="25" rx="13" ry="4.5"/><path d="M9 25v-6M35 25v-6"/><ellipse cx="22" cy="19" rx="13" ry="4.5"/><path class="hl" d="M51 11v16M43 19h16"/></svg>
+              <span class="opt-text"><b>Bonus tokens</b><span>Give weaker captains extra starting tokens so they can outbid the stronger ones.</span></span>
+              <span class="switch"><input type="checkbox" data-opt-toggle="bonus" aria-label="Bonus tokens"><i></i></span>
+            </label>
+            <div class="opt-body" hidden>
+              <table class="data adv-table">
+                <thead><tr><th>Captain</th><th class="num">Bonus tokens</th></tr></thead>
+                <tbody id="bonus-list"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Substitute pool -->
+          <div class="opt-card" data-opt="subs">
+            <label class="opt-top">
+              <svg class="glyph" viewBox="0 0 64 40" aria-hidden="true"><circle cx="12" cy="14" r="5"/><path d="M3 33c0-6 4-10 9-10s9 4 9 10"/><path d="M26 20h10M33 16l4 4-4 4"/><rect class="dash" x="42" y="5" width="19" height="30" rx="3"/><circle class="hl" cx="51.5" cy="15" r="4"/><path class="hl" d="M45 30c0-5 3-8 6.5-8s6.5 3 6.5 8"/></svg>
+              <span class="opt-text"><b>Substitute pool</b><span>Players happy to be a sub who don't sell in round 1 wait on the side, then fill empty slots first at the end.</span></span>
+              <span class="switch"><input type="checkbox" data-opt-toggle="subs" aria-label="Substitute pool"><i></i></span>
+            </label>
+            <div class="opt-body" hidden>
+              <label class="field"><span>Column with the sub answers</span><select class="select" id="sub-col"></select></label>
+              <p class="opt-note" id="sub-note"></p>
+            </div>
+          </div>
+
+          <!-- Organiser veto -->
+          <div class="opt-card" data-opt="reject">
+            <label class="opt-top">
+              <svg class="glyph" viewBox="0 0 64 40" aria-hidden="true"><rect x="4" y="10" width="30" height="20" rx="3"/><text class="txt big" x="10" y="25">50</text><circle class="hl" cx="49" cy="20" r="11"/><path class="hl" d="M44 15l10 10M54 15L44 25"/></svg>
+              <span class="opt-text"><b>Organiser veto</b><span>You can reject the top bid during live bidding. The bid before it becomes the top bid again.</span></span>
+              <span class="switch"><input type="checkbox" data-opt-toggle="reject" aria-label="Organiser veto"><i></i></span>
+            </label>
+            <div class="opt-body" hidden>
+              <div class="notice notice-warn small">Every rejection is shown to all captains and kept in the history, but it can still look like favouritism. Only use this if your captains agree.</div>
+            </div>
           </div>
         </div>
-
-        <div class="adv-group">
-          <div class="adv-head"><b>Captain handicaps</b><span class="muted small">Give weaker captains extra tokens or room to go over the cap.</span></div>
-          <table class="data adv-table">
-            <thead><tr><th>Captain</th><th class="num">Bonus tokens</th><th class="num">Overdraft budget</th></tr></thead>
-            <tbody id="handicap-list"></tbody>
-          </table>
-        </div>
-
-        <div class="adv-group">
-          <div class="adv-head"><b>Substitutes</b><span class="muted small">Willing subs who don't sell in round 1 wait, then fill empty slots first.</span></div>
-          <label class="field"><span>Sub answers column</span><select class="select" id="sub-col"></select></label>
-        </div>
-
-        <div class="adv-group">
-          <div class="adv-head"><b>Organiser veto</b></div>
-          <label class="check"><input type="checkbox" id="allow-reject"> Let me reject the top bid during live bidding</label>
-          <div class="notice notice-warn small" id="reject-warn" hidden>Every rejection is shown to all captains and kept in the history, but it can still look like favouritism. Only turn this on if your captains agree.</div>
-        </div>
-
-        <div class="notice small" id="options-note" hidden></div>
       </div>
     </section>
 

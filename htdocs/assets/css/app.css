@@ -357,6 +357,63 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 .input-suffix i { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-style: normal; color: var(--ink-3); pointer-events: none; }
 .adv-table td, .adv-table th { vertical-align: middle; }
 .adv-table .swatch { display: inline-block; margin-right: 8px; vertical-align: middle; }
+
+/* Advanced options: one card per option, a line-drawn glyph, a switch; settings show only when on. */
+.opt-list { display: flex; flex-direction: column; gap: 10px; }
+.opt-card {
+  border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2);
+  transition: border-color .15s, box-shadow .15s;
+}
+.opt-card.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.opt-card.locked .opt-top { cursor: not-allowed; opacity: .55; }
+.opt-top { display: flex; align-items: center; gap: 14px; padding: 14px 16px; cursor: pointer; }
+.opt-text { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+.opt-text b { color: var(--ink); }
+.opt-text span { color: var(--ink-3); font-size: .85rem; line-height: 1.4; }
+.opt-body { display: flex; flex-direction: column; gap: 12px; padding: 0 16px 16px 107px; }
+.opt-body[hidden], .opt-needs[hidden] { display: none; }
+.opt-needs { margin: -6px 16px 12px 107px; font-size: .8rem; color: var(--warn); }
+.opt-note { margin: 0; font-size: .85rem; color: var(--ink-2); }
+.opt-body .input-suffix { max-width: 160px; }
+.opt-body .select { max-width: 320px; }
+.opt-body .adv-table td { vertical-align: middle; }
+@media (min-width: 640px) {
+  .opt-body .adv-row { grid-template-columns: 140px 1fr; }
+}
+.opt-note:empty { display: none; }
+@media (max-width: 560px) {
+  .opt-body { padding-left: 16px; }
+  .opt-needs { margin-left: 16px; }
+  .opt-top .glyph { width: 48px; height: 30px; }
+}
+
+.glyph {
+  flex: none; width: 77px; height: 48px; color: var(--ink-3);
+  fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: color .15s;
+}
+.glyph .thin { stroke-width: 1.2; opacity: .7; }
+.glyph .dash { stroke-dasharray: 3 3; }
+.glyph .hl { stroke: var(--accent-2); }
+.glyph .hl.fill { fill: var(--accent-2); stroke: none; opacity: .35; }
+.glyph .txt { fill: currentColor; stroke: none; font: 700 10px system-ui, sans-serif; }
+.glyph .txt.big { font-size: 13px; }
+.glyph .hl-txt { fill: var(--accent-2); }
+.opt-card:hover .glyph, .opt-card.on .glyph { color: var(--ink); }
+
+/* On/off switch. */
+.switch { position: relative; flex: none; width: 42px; height: 24px; }
+.switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: inherit; }
+.switch i {
+  position: absolute; inset: 0; border-radius: 99px; background: var(--surface-3); border: 1px solid var(--line-strong);
+  transition: background .15s; pointer-events: none;
+}
+.switch i::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--ink-3); transition: transform .15s, background .15s;
+}
+.switch input:checked + i { background: var(--accent); border-color: var(--accent); }
+.switch input:checked + i::after { transform: translateX(18px); background: var(--accent-ink); }
+.switch input:focus-visible + i { outline: 2px solid var(--accent-2); outline-offset: 2px; }
 .adv-table .input { width: 110px; margin-left: auto; display: block; text-align: right; }.swatch { width: 14px; height: 14px; border-radius: 50%; background: var(--team, var(--accent)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--team, var(--accent)) 25%, transparent); }
 
 .suggest { display: flex; flex-wrap: wrap; gap: var(--sp-2); }

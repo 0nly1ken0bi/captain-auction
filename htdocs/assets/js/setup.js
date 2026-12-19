@@ -136,8 +136,8 @@
     }
     if (step === 3) {
       readSettings();
-      var bad = $$('[data-setting]').filter(function (input) {
-        return input.closest('[data-only]') && input.closest('[data-only]').hidden ? false : !(Number(input.value) >= Number(input.min || 1));
+      var bad = !rulesReady ? [] : $$('[data-setting]').filter(function (input) {
+        return !inactive(input) && !(Number(input.value) >= Number(input.min || 1));
       });
       if (bad.length) return 'Check the highlighted rule values.';
     }
@@ -383,30 +383,88 @@
   $('#tab-btn-basic').addEventListener('click', function () { showTab('basic'); });
   $('#tab-btn-advanced').addEventListener('click', function () { showTab('advanced'); });
 
-  function renderHandicaps() {
-    var body = CA.clear($('#handicap-list'));
-    state.captains.forEach(function (c) {
-      function numberInput(field, label) {
-        var input = el('input.input', { type: 'number', inputmode: 'numeric', min: 0, value: c[field] || 0, 'aria-label': label + ' for ' + (c.name || 'captain') });
-        input.addEventListener('input', function () { c[field] = wholeNumber(input.value); rulesNote(); });
-        return input;
+  // ---- Advanced options: each is its own card with an on/off switch.
+
+  var OPTIONS = ['cap', 'overdraft', 'bonus', 'subs', 'reject'];
+  var adv = null;          // which options are switched on
+  var rulesReady = false;  // the rules form has been filled at least once
+
+  /** Work out which options are on from the saved settings (first visit only). */
+  function getAdv() {
+    if (adv) return adv;
+    var st = state.settings;
+    adv = {
+      cap: st.max_bid_pct > 0,
+      overdraft: st.max_bid_pct > 0 && st.overdraft_max > 0,
+      bonus: state.captains.some(function (c) { return c.bonus > 0; }),
+      subs: typeof st.sub_column === 'number' && st.sub_column >= 0,
+      reject: !!st.allow_reject
+    };
+    return adv;
+  }
+
+  function bonusOf(c) { return getAdv().bonus ? (c.bonus || 0) : 0; }
+
+  function optCard(key) { return $('.opt-card[data-opt="' + key + '"]'); }
+
+  // Switching an option on fills a sensible starting value; switching off keeps nothing active.
+  $$('[data-opt-toggle]').forEach(function (box) {
+    box.addEventListener('change', function () {
+      readSettings();
+      var key = box.getAttribute('data-opt-toggle');
+      var a = getAdv();
+      a[key] = box.checked;
+      if (key === 'cap' && !box.checked) a.overdraft = false;
+      if (box.checked) {
+        var pct = $('[data-setting="max_bid_pct"]');
+        var times = $('[data-setting="overdraft_max"]');
+        if (key === 'cap' && !(parseInt(pct.value, 10) >= 1)) pct.value = 25;
+        if (key === 'overdraft' && !(parseInt(times.value, 10) >= 1)) times.value = 1;
       }
+      renderOptions();
+      readSettings();
+      rulesNote();
+      if (box.checked) {
+        var focus = $('.opt-body input, .opt-body select', optCard(key));
+        if (focus) focus.focus();
+      }
+    });
+  });
+
+  function renderOptions() {
+    var a = getAdv();
+    OPTIONS.forEach(function (key) {
+      var card = optCard(key);
+      var locked = key === 'overdraft' && !a.cap;
+      var on = a[key] && !locked;
+      var box = $('[data-opt-toggle]', card);
+      box.checked = on;
+      box.disabled = locked;
+      card.classList.toggle('on', on);
+      card.classList.toggle('locked', locked);
+      $('.opt-body', card).hidden = !on;
+    });
+    $('#od-needs').hidden = a.cap;
+    captainTable($('#bonus-list'), 'bonus', 'Bonus tokens');
+    captainTable($('#od-list'), 'overdraft', 'Overdraft budget');
+  }
+
+  /** One row per captain with a number box for `field`. */
+  function captainTable(body, field, label) {
+    CA.clear(body);
+    state.captains.forEach(function (c) {
+      var input = el('input.input', { type: 'number', inputmode: 'numeric', min: 0, value: c[field] || 0, 'aria-label': label + ' for ' + (c.name || 'captain') });
+      input.addEventListener('input', function () { c[field] = wholeNumber(input.value); rulesNote(); });
       body.appendChild(el('tr',
         el('td', el('span.swatch', { style: c.color ? { '--team': c.color } : null }), c.name || '(no name)'),
-        el('td.num', numberInput('bonus', 'Bonus tokens')),
-        el('td.num', numberInput('overdraft', 'Overdraft budget'))));
+        el('td.num', input)));
     });
   }
 
   /** How many advanced options are switched on, shown as a badge on the Advanced tab. */
   function advancedBadge() {
-    var st = state.settings;
-    var n = 0;
-    if (st.max_bid_pct > 0) n++;
-    if (st.overdraft_max > 0) n++;
-    if (typeof st.sub_column === 'number' && st.sub_column >= 0) n++;
-    if (st.allow_reject) n++;
-    if (state.captains.some(function (c) { return c.bonus > 0 || c.overdraft > 0; })) n++;
+    var a = getAdv();
+    var n = OPTIONS.filter(function (key) { return a[key] && !(key === 'overdraft' && !a.cap); }).length;
     var badge = $('#advanced-badge');
     badge.hidden = !n;
     badge.textContent = n ? n + ' on' : '';
@@ -414,17 +472,31 @@
 
   $('#overdraft-penalty').addEventListener('input', function () { readSettings(); rulesNote(); });
   $('#sub-col').addEventListener('change', function () { readSettings(); rulesNote(); });
-  $('#allow-reject').addEventListener('change', function () { readSettings(); rulesNote(); });
+
+  /** An input whose option card is switched off (or whose mode isn't picked) doesn't count. */
+  function inactive(input) {
+    var only = input.closest('[data-only]');
+    var body = input.closest('.opt-body');
+    return (only && only.hidden) || (body && body.hidden);
+  }
 
   function readSettings() {
+    // Until the rules form has been shown, the saved settings stand as they are.
+    if (!rulesReady) return;
+    var st = state.settings;
+    var a = getAdv();
     $$('[data-setting]').forEach(function (input) {
       var v = parseInt(input.value, 10);
-      if (!isNaN(v)) state.settings[input.getAttribute('data-setting')] = v;
-      input.classList.toggle('bad', !(v >= Number(input.min || 1)));
+      if (!isNaN(v)) st[input.getAttribute('data-setting')] = v;
+      input.classList.toggle('bad', !inactive(input) && !(v >= Number(input.min || 1)));
     });
-    state.settings.overdraft_penalty = $('#overdraft-penalty').value.trim();
-    state.settings.sub_column = Number($('#sub-col').value || -1);
-    state.settings.allow_reject = $('#allow-reject').checked ? 1 : 0;
+    var overdraftOn = a.cap && a.overdraft;
+    if (!a.cap) st.max_bid_pct = 0;
+    if (!overdraftOn) st.overdraft_max = 0;
+    st.overdraft_penalty = overdraftOn ? $('#overdraft-penalty').value.trim() : '';
+    var subValue = $('#sub-col').value;
+    st.sub_column = a.subs && subValue !== '' ? Number(subValue) : -1;
+    st.allow_reject = a.reject ? 1 : 0;
   }
 
   /** The column most likely to hold "willing to be a substitute" answers, or -1. */
@@ -447,14 +519,17 @@
     var sub = state.settings.sub_column;
     if (typeof sub !== 'number' || sub >= state.labels.length || sub === state.nameIndex) sub = -1;
     var select = CA.clear($('#sub-col'));
-    select.appendChild(el('option', { value: -1, selected: sub < 0 }, 'None'));
+    if (sub < 0) sub = guessSubColumn();
     state.labels.forEach(function (label, i) {
       if (i === state.nameIndex) return;
       select.appendChild(el('option', { value: i, selected: i === sub }, label));
     });
     $('#overdraft-penalty').value = state.settings.overdraft_penalty || '';
-    $('#allow-reject').checked = !!state.settings.allow_reject;
-    renderHandicaps();
+    getAdv();
+    if (!(state.settings.max_bid_pct >= 1)) $('[data-setting="max_bid_pct"]').value = 25;
+    if (!(state.settings.overdraft_max >= 1)) $('[data-setting="overdraft_max"]').value = 1;
+    rulesReady = true;
+    renderOptions();
     readSettings();
     rulesNote();
   }
@@ -471,45 +546,39 @@
     var start = state.settings.start_tokens || 0;
     var perPlayer = size ? Math.floor(start / size) : 0;
     text += ' Average budget per player: ' + CA.num(perPlayer) + ' tokens.';
-    var bonuses = state.captains.filter(function (c) { return c.bonus > 0; });
+    var bonuses = state.captains.filter(function (c) { return bonusOf(c) > 0; });
     if (bonuses.length) {
-      text += ' Bonus tokens: ' + bonuses.map(function (c) { return c.name + ' starts with ' + CA.num(start + c.bonus); }).join(', ') + '.';
+      text += ' Bonus tokens: ' + bonuses.map(function (c) { return c.name + ' starts with ' + CA.num(start + bonusOf(c)); }).join(', ') + '.';
     }
     $('#rules-note').textContent = text;
-    optionsNote();
+    optionNotes();
   }
 
-  function optionsNote() {
+  /** The short live line under each switched-on option. */
+  function optionNotes() {
     var st = state.settings;
     var start = st.start_tokens || 0;
-    var lines = [];
     var pct = st.max_bid_pct || 0;
+    var capText = '';
     if (pct > 0) {
-      var capFor = function (c) { return Math.max(st.min_bid || 1, Math.floor((start + (c.bonus || 0)) * pct / 100)); };
-      var caps = state.captains.filter(function (c) { return c.name; }).map(function (c) { return c.name + ' ' + CA.num(capFor(c)); });
-      lines.push('Max bid per player: ' + caps.join(', ') + '.');
+      var capFor = function (c) { return Math.max(st.min_bid || 1, Math.floor((start + bonusOf(c)) * pct / 100)); };
+      capText = 'Most one bid can be: ' + state.captains.filter(function (c) { return c.name; })
+        .map(function (c) { return c.name + ' ' + CA.num(capFor(c)); }).join(', ') + '.';
     }
-    if ((st.overdraft_max || 0) > 0) {
-      if (pct <= 0) {
-        lines.push('Overdrafts need a max bid % to go over.');
-      } else {
-        var budgets = state.captains.filter(function (c) { return c.overdraft > 0; });
-        if (!budgets.length) lines.push('No captain has an overdraft budget yet. Set one in the handicaps table.');
-        if (!st.overdraft_penalty) lines.push('Write a penalty so overdrafts have a real cost.');
-      }
+    $('#cap-note').textContent = capText;
+
+    var od = [];
+    if (st.overdraft_max > 0) {
+      if (!state.captains.some(function (c) { return c.overdraft > 0; })) od.push('Give at least one captain a budget, or nobody can go over.');
+      if (!st.overdraft_penalty) od.push('Add a penalty so going over costs something.');
     }
+    $('#od-note').textContent = od.join(' ');
+
     var sub = st.sub_column;
-    if (typeof sub === 'number' && sub >= 0) {
-      var willing = poolRows().filter(function (r) { return isYes(r[sub]); }).length;
-      lines.push(willing + ' of ' + poolRows().length + ' players are willing subs.');
-    } else {
-      var guess = guessSubColumn();
-      if (guess >= 0) lines.push('Tip: "' + state.labels[guess] + '" looks like a substitute column.');
-    }
-    var note = $('#options-note');
-    note.hidden = !lines.length;
-    note.textContent = lines.join(' ');
-    $('#reject-warn').hidden = !st.allow_reject;
+    var pool = poolRows();
+    $('#sub-note').textContent = typeof sub === 'number' && sub >= 0
+      ? pool.filter(function (r) { return isYes(r[sub]); }).length + ' of ' + pool.length + ' players answered yes.'
+      : '';
     advancedBadge();
   }
 
@@ -524,7 +593,9 @@
       settings: state.settings,
       columns: { labels: state.labels, name_index: state.nameIndex, visible: state.visible },
       players: poolRows().map(function (r) { return { cells: r }; }),
-      captains: state.captains.map(function (c) { return { id: c.id, name: c.name, team: c.team, bonus: c.bonus || 0, overdraft: c.overdraft || 0 }; })
+      captains: state.captains.map(function (c) {
+        return { id: c.id, name: c.name, team: c.team, bonus: bonusOf(c), overdraft: state.settings.overdraft_max > 0 ? (c.overdraft || 0) : 0 };
+      })
     };
   }
 
