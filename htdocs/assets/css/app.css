@@ -65,6 +65,16 @@
   --title-spacing: 0;
 }
 
+/* Thin scrollbars everywhere, in the theme's colours. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: var(--r-sm); }
+::-webkit-scrollbar-thumb:hover { background: var(--ink-3); }
+
 :root {
   --r-sm: 6px;
   --r: 10px;
