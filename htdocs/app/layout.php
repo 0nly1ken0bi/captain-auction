@@ -92,9 +92,9 @@ function page_end(array $scripts = []): void
   <a href="terms.php">Terms</a>
   <a href="<?= e(CA_REPO_URL) ?>/issues" target="_blank" rel="noopener">Help</a>
   <?php if ($build): ?>
-  <a class="build" href="<?= e(CA_REPO_URL . '/commit/' . $build['sha']) ?>" target="_blank" rel="noopener" title="<?= e('Deployed ' . $build['at']) ?>">Build #<?= $build['run'] ?> · <?= e($build['sha']) ?></a>
+  <a class="build" href="<?= e(CA_REPO_URL . '/commit/' . $build['sha']) ?>" target="_blank" rel="noopener" title="<?= e('Deployed ' . $build['at']) ?>"><?= e($build['sha']) ?></a>
   <?php else: ?>
-  <span class="build">Build: local</span>
+  <span class="build">local</span>
   <?php endif; ?>
 </footer>
 <div class="toasts" id="toasts" aria-live="polite"></div>

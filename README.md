@@ -67,7 +67,7 @@ Links are the only access control, so share captain links privately. Captains on
 - **Upload warning**: the setup page reminds organisers to upload only what the draft needs. It flags columns that look like emails, phone numbers, real names or ages, and offers to remove them before anything is saved.
 - The site has a privacy page (`privacy.php`) and a short terms page (`terms.php`). Both are linked in the footer.
 
-The footer also shows the build number: the GitHub Actions run number and commit, stamped into `htdocs/app/build.json` at deploy time. Running locally, it shows "Build: local".
+The footer also shows the deployed commit (short hash, linking to it on GitHub), stamped into `htdocs/app/build.json` at deploy time. Running locally, it shows "local".
 
 ## License
 

@@ -102,6 +102,10 @@ html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0;
   min-height: 100vh;
+  min-height: 100dvh;
+  /* Column layout so the footer sits at the bottom of the window on short pages. */
+  display: flex;
+  flex-direction: column;
   font-family: var(--font);
   font-size: 15px;
   line-height: 1.5;
@@ -212,8 +216,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
 /* A locked big action (e.g. Start while captains aren't ready) must not still look green. */
 .btn-good:disabled, .btn-primary:disabled { background: var(--surface-3); color: var(--ink-2); border-color: var(--line-strong); opacity: 1; filter: none; }
-.btn-primary { background: var(--grad); border-color: transparent; color: var(--accent-ink); box-shadow: var(--shadow-sm); }
-.btn-primary:hover { background: var(--grad); filter: brightness(1.08); }
+/* border-box: the gradient must span the transparent border too, or it tiles and its opposite end shows as a sliver at the edges. */
+.btn-primary { background: var(--grad) border-box; border-color: transparent; color: var(--accent-ink); box-shadow: var(--shadow-sm); }
+.btn-primary:hover { background: var(--grad) border-box; filter: brightness(1.08); }
 .btn-good { background: var(--good); border-color: transparent; color: var(--bg); }
 .btn-good:hover { background: var(--good); filter: brightness(1.08); }
 .btn-danger { color: var(--bad); border-color: var(--bad); background: var(--bad-soft); }
@@ -685,7 +690,10 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 
 /* ---------------------------------------------------------------- footer + legal pages */
 
+body > main { flex: 1 0 auto; width: 100%; }
+
 .site-foot {
+  width: 100%; flex-shrink: 0;
   display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); justify-content: center; align-items: center;
   max-width: 1200px; margin: var(--sp-6) auto 0; padding: var(--sp-4) var(--sp-4) var(--sp-5);
   border-top: 1px solid var(--line); font-size: 0.8rem; color: var(--ink-3);
