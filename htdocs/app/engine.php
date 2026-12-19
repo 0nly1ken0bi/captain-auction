@@ -369,6 +369,11 @@ function start_auction(string $auctionId): void
         if (!$playerIds) {
             throw new AuctionError('Upload the player list before starting.');
         }
+        // Every captain must press Ready first.
+        $waiting = array_column(db_all('SELECT name FROM ca_captains WHERE auction_id = ? AND ready_at IS NULL ORDER BY sort_order', [$auctionId]), 'name');
+        if ($waiting) {
+            throw new AuctionError('You can start once every captain is ready. Still waiting for: ' . implode(', ', $waiting) . '.');
+        }
 
         // The randomizer: a fresh, unbiased shuffle of every player.
         shuffle_secure($playerIds);

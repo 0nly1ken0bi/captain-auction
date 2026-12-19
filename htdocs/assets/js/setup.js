@@ -638,13 +638,23 @@
 
   function renderReady() {
     var box = $('#ready-summary');
+    var button = $('#start-btn');
     var n = readyCounts();
+    var allReady = n.total > 0 && n.ready === n.total;
+    // Starting needs every captain ready (the server checks this too).
+    button.disabled = !allReady;
+    button.textContent = allReady ? 'Start the auction'
+      : 'Waiting for ' + (n.total - n.ready) + ' captain' + (n.total - n.ready === 1 ? '' : 's') + ' to be ready';
     if (!n.total) { box.hidden = true; return; }
     box.hidden = false;
-    box.className = 'notice small' + (n.ready === n.total ? ' notice-good' : '');
-    box.textContent = n.ready === n.total
-      ? 'All ' + n.total + ' captains are ready.'
-      : n.ready + ' of ' + n.total + ' captains ready. Captains press Ready on their own link. You can still start without them.';
+    box.className = 'notice small' + (allReady ? ' notice-good' : '');
+    box.textContent = allReady
+      ? 'All ' + n.total + ' captains are ready. You can start.'
+      : n.ready + ' of ' + n.total + ' captains ready. Waiting for: ' + waitingNames().join(', ') + '. Each captain presses Ready on their own link. Start unlocks when everyone is ready.';
+  }
+
+  function waitingNames() {
+    return ((state.saved && state.saved.captains) || []).filter(function (c) { return !c.ready; }).map(function (c) { return c.name; });
   }
 
   // While the links step is open, check every few seconds who has pressed Ready.
@@ -705,9 +715,9 @@
   $('#start-btn').addEventListener('click', function () {
     var button = this;
     var n = readyCounts();
-    if (n.ready < n.total) {
-      var waiting = state.saved.captains.filter(function (c) { return !c.ready; }).map(function (c) { return c.name; });
-      if (!window.confirm('Not everyone is ready: ' + waiting.join(', ') + (waiting.length === 1 ? ' has' : ' have') + ' not pressed Ready yet. Start anyway?')) return;
+    if (!n.total || n.ready < n.total) {
+      CA.toast('Waiting for: ' + waitingNames().join(', ') + '. Start unlocks when every captain is ready.', 'bad');
+      return;
     }
     CA.busy(button, CA.api('start', { id: params.id, key: params.key, body: {} }).then(function () {
       location.href = CA.link('room.php', params.id, params.key);

@@ -77,7 +77,8 @@ function run_clock(string $id): array
     return state($id);
 }
 
-function setup_auction(string $mode, int $players, array $settings, ?array $captains = null): array
+/** Creates and saves an auction. By default every captain presses Ready, since starting needs it. */
+function setup_auction(string $mode, int $players, array $settings, ?array $captains = null, bool $ready = true): array
 {
     $created = create_auction('Test ' . $mode);
     $rows = [];
@@ -93,6 +94,12 @@ function setup_auction(string $mode, int $players, array $settings, ?array $capt
         'players'  => $rows,
         'captains' => $captains ?? [['name' => 'Alpha'], ['name' => 'Bravo', 'team' => 'Bravo Squad'], ['name' => 'Charlie']],
     ]);
+    if ($ready) {
+        foreach ($setup['captains'] as $captain) {
+            set_captain_ready($created['id'], (int) $captain['id'], true);
+        }
+        $setup = get_setup($created['id']);
+    }
     return [$created, $setup];
 }
 
@@ -258,7 +265,7 @@ expect_error(fn () => organiser_control($id, 'reject'), 'not turned on', 'reject
 expect_error(fn () => setup_auction('sealed', 4, ['start_tokens' => 15, 'team_size' => 2, 'min_bid' => 10]), 'at least 20', 'setup refuses starting tokens that cannot fill a team');
 
 // ------------------------------------------------------------------ ready-up
-[$created, $setup] = setup_auction('live', 4, ['start_tokens' => 100, 'team_size' => 2, 'min_bid' => 10]);
+[$created, $setup] = setup_auction('live', 4, ['start_tokens' => 100, 'team_size' => 2, 'min_bid' => 10], null, false);
 $id = $created['id'];
 [$alpha, $bravo, $charlie] = array_map(fn ($c) => $c['id'], $setup['captains']);
 set_captain_ready($id, $alpha, true);
@@ -267,7 +274,13 @@ check(captain_state($s, $alpha)['ready'] === true && captain_state($s, $bravo)['
 check(get_setup($id)['captains'][0]['ready'] === true, 'organiser setup shows ready captains');
 set_captain_ready($id, $alpha, false);
 check(get_setup($id)['captains'][0]['ready'] === false, 'a captain can take back ready');
-start_auction($id); // not everyone ready: starting is still allowed
+expect_error(fn () => start_auction($id), 'Still waiting for: Alpha, Bravo, Charlie', 'cannot start until every captain is ready');
+set_captain_ready($id, $alpha, true);
+set_captain_ready($id, $bravo, true);
+expect_error(fn () => start_auction($id), 'Still waiting for: Charlie.', 'one captain not ready still blocks the start');
+set_captain_ready($id, $charlie, true);
+start_auction($id);
+check(state($id)['auction']['status'] === 'live', 'starts once everyone is ready');
 expect_error(fn () => set_captain_ready($id, $alpha, true), 'already started', 'no ready-up after the start');
 
 // ------------------------------------------------------------------ bonus tokens, max-bid cap, overdraft, reject
