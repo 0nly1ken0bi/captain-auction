@@ -15,7 +15,8 @@ else
 fi
 [ -z "$changed" ] && { echo "No changed site files to verify."; exit 0; }
 
-ftp() { lftp -u "$FTP_USER,$FTP_PASS" -e "set ftp:ssl-allow no; set net:max-retries 3; $1 bye" "$FTP_HOST"; }
+# Encrypted FTP (explicit TLS) for the login and every transfer, like the deploy step.
+ftp() { lftp -u "$FTP_USER,$FTP_PASS" -e "set ftp:ssl-force yes; set ftp:ssl-protect-data yes; set ftp:ssl-protect-list yes; set net:max-retries 3; $1 bye" "$FTP_HOST"; }
 
 check() {
   rm -rf /tmp/live && mkdir -p /tmp/live

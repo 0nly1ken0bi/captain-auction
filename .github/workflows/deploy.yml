@@ -83,6 +83,7 @@ jobs:
         # No --delete: it would wipe files the host places there and the app's storage files.
         # The host's placeholder index2.html is served ahead of index.php, so it is removed by name.
         # --no-perms: the host refuses chmod. xfer:use-temp-file: a broken transfer leaves the old file intact.
+        # Encrypted FTP (explicit TLS) is forced, so the login and config.php never cross the network in plain text.
         run: |
           sudo apt-get install -y lftp > /dev/null
           EXPECTED_HOST="auction.gamer.free"
@@ -94,7 +95,7 @@ jobs:
           REMOTE_DIR="/$EXPECTED_HOST/htdocs"
           echo "Uploading to $REMOTE_DIR"
           if ! timeout 60 lftp -c "
-            set ftp:ssl-allow no; set ftp:passive-mode yes; set ftp:use-feat no;
+            set ftp:ssl-force yes; set ftp:ssl-protect-data yes; set ftp:ssl-protect-list yes; set ftp:passive-mode yes; set ftp:use-feat no;
             open -u '$FTP_USER','$FTP_PASS' '$FTP_HOST';
             cd $REMOTE_DIR;
           "; then
@@ -104,7 +105,9 @@ jobs:
           for attempt in 1 2 3; do
             echo "=== Deploy attempt $attempt ==="
             if timeout 240 lftp -c "
-              set ftp:ssl-allow no;
+              set ftp:ssl-force yes;
+              set ftp:ssl-protect-data yes;
+              set ftp:ssl-protect-list yes;
               set net:timeout 60;
               set net:max-retries 3;
               set net:reconnect-interval-base 5;
