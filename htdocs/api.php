@@ -110,7 +110,7 @@ try {
     $action = (string) ($_GET['action'] ?? '');
     $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
     $auctionId = preg_replace('/[^A-Za-z0-9]/', '', (string) ($_GET['a'] ?? ''));
-    $writes = ['create', 'save_setup', 'start', 'bid', 'sealed', 'control'];
+    $writes = ['create', 'save_setup', 'start', 'bid', 'sealed', 'control', 'ready'];
     if (in_array($action, $writes, true) && $method !== 'POST') {
         respond(['ok' => false, 'error' => 'Use POST.'], 405);
     }
@@ -165,6 +165,12 @@ try {
             }
             auction_tick($auctionId);
             place_sealed_bid($auctionId, $access['captain_id'], $amount);
+            respond(['ok' => true] + auction_state($auctionId, $access));
+
+        case 'ready':
+            $access = require_access($auctionId, 'captain');
+            $body = request_body();
+            set_captain_ready($auctionId, $access['captain_id'], !empty($body['ready']));
             respond(['ok' => true] + auction_state($auctionId, $access));
 
         case 'control':

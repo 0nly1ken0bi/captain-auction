@@ -333,9 +333,17 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
   display: grid; grid-template-columns: 14px 1fr; gap: var(--sp-3); align-items: center;
   padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-2);
 }
-.captain-row .inputs { display: grid; gap: var(--sp-2); grid-template-columns: 1fr; }
-@media (min-width: 640px) { .captain-row .inputs { grid-template-columns: 1fr 1fr auto; } }
-.swatch { width: 14px; height: 14px; border-radius: 50%; background: var(--team, var(--accent)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--team, var(--accent)) 25%, transparent); }
+.captain-row .inputs { display: grid; gap: var(--sp-2); grid-template-columns: 1fr 1fr; align-items: end; }
+.captain-row .inputs .wide { grid-column: 1 / -1; }
+@media (min-width: 640px) {
+  .captain-row .inputs { grid-template-columns: 1.5fr 1.5fr 0.8fr 0.8fr auto; }
+  .captain-row .inputs .wide { grid-column: auto; }
+}
+.mini-field { display: grid; gap: 2px; min-width: 0; }
+.mini-field > span { font-size: 0.7rem; font-weight: 600; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.team-penalty { color: var(--bad, #ff4d6d); font-weight: 600; margin: 2px 0 4px; }
+.options-grid { display: grid; gap: var(--sp-4); grid-template-columns: 1fr; }
+@media (min-width: 760px) { .options-grid { grid-template-columns: 1fr 1fr; } }.swatch { width: 14px; height: 14px; border-radius: 50%; background: var(--team, var(--accent)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--team, var(--accent)) 25%, transparent); }
 
 .suggest { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .suggest button {

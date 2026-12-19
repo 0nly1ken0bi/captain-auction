@@ -21,6 +21,7 @@ page_start('Auction', 'room');
       <button type="button" class="btn btn-sm" data-op="resume">Resume</button>
       <button type="button" class="btn btn-sm" data-op="sell" title="Close bidding now and sell to the top bid">Sell now</button>
       <button type="button" class="btn btn-sm" data-op="skip" title="Send this player to the back of the queue">Skip</button>
+      <button type="button" class="btn btn-sm" data-op="reject" title="Throw out the current top bid (everyone sees this in the activity feed)" hidden>Reject top bid</button>
       <button type="button" class="btn btn-sm" data-op="undo" title="Cancel the last sale and refund the tokens">Undo last sale</button>
       <button type="button" class="btn btn-sm btn-danger" data-op="finish">Finish</button>
     </div>

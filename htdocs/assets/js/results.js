@@ -13,12 +13,13 @@
     return;
   }
 
-  var STATUS = { sold: 'Sold', free: 'Free pick', undrafted: 'Not drafted', queued: 'Waiting', unsold: 'Unsold', onblock: 'Up for bidding' };
+  var STATUS = { sold: 'Sold', free: 'Free pick', undrafted: 'Not drafted', queued: 'Waiting', unsold: 'Unsold', onblock: 'Up for bidding', setaside: 'Sub, waiting for the end' };
 
   var EVENT = {
     start: 'Auction started', lot: 'Up for bidding', bid: 'Bid', sealed: 'Sealed bid placed', pass: 'Passed',
     reveal: 'Sealed bid revealed', sold: 'Sold', unsold: 'No sale', skip: 'Skipped', pause: 'Paused',
-    resume: 'Resumed', undo: 'Sale undone', free: 'Free pick', undrafted: 'Not drafted', round: 'New round', finish: 'Finished'
+    resume: 'Resumed', undo: 'Sale undone', free: 'Free pick', undrafted: 'Not drafted', round: 'New round', finish: 'Finished',
+    reject: 'Bid rejected by organiser', overdraft: 'Overdraft used', setaside: 'Subs set aside'
   };
 
   CA.api('history', { id: params.id, key: params.key }).then(function (data) {
@@ -32,6 +33,10 @@
     h.players.forEach(function (p) { players[p.id] = p; });
     var st = h.auction.settings;
     var slug = CA.slug(h.auction.title);
+    function captainStart(c) { return c.start || st.start_tokens; }
+    function teamPenalty(c) {
+      return c && c.overdrafts_used && st.overdraft_penalty ? st.overdraft_penalty + (c.overdrafts_used > 1 ? ' (x' + c.overdrafts_used + ')' : '') : '';
+    }
 
     document.title = h.auction.title + ' · Results · Captain Auction';
     $('#results').hidden = false;
@@ -48,13 +53,18 @@
     h.captains.forEach(function (c) {
       var roster = drafted.filter(function (p) { return p.captain === c.id; }).sort(function (a, b) { return (a.acquired || 0) - (b.acquired || 0); });
       var list = el('ul.roster', roster.map(function (p) {
-        return el('li', el('span', p.name), el('span.price', p.status === 'free' ? 'free' : CA.num(p.price)));
+        return el('li', el('span', p.name), el('span.price', p.status === 'free' ? 'free' : CA.num(p.price) + (p.overdraft ? ' (OD)' : '')));
       }));
       if (!roster.length) list.appendChild(el('li.slot', el('span', 'No players')));
+      var notes = [];
+      if (c.bonus) notes.push('+' + CA.num(c.bonus) + ' bonus tokens');
+      if (c.overdrafts_used) notes.push(c.overdrafts_used + ' overdraft' + (c.overdrafts_used === 1 ? '' : 's') + ' used (' + CA.num(c.overdraft_used) + ' tokens over the cap)');
       teams.appendChild(el('div.team', { style: { '--team': c.color } },
         el('div.team-head',
           el('div.grow', el('div.team-name', c.team), el('div.team-captain', c.name)),
-          el('div.team-tokens', CA.num(st.start_tokens - c.tokens), el('small', 'SPENT · ' + CA.num(c.tokens) + ' LEFT'))),
+          el('div.team-tokens', CA.num(captainStart(c) - c.tokens), el('small', 'SPENT · ' + CA.num(c.tokens) + ' LEFT'))),
+        notes.length ? el('div.tiny.muted', notes.join(' · ')) : null,
+        c.overdrafts_used && st.overdraft_penalty ? el('div.small.team-penalty', 'Penalty' + (c.overdrafts_used > 1 ? ' ×' + c.overdrafts_used : '') + ': ' + st.overdraft_penalty) : null,
         list));
     });
 
@@ -91,14 +101,14 @@
     setButton('#dl-players', 'Players and teams (CSV)', function () {
       var labels = h.columns.labels.map(function (l, i) { return { label: l, index: i }; })
         .filter(function (x) { return x.label && x.index !== h.columns.name_index; });
-      var rows = [['Player', 'Status', 'Team', 'Captain', 'Price', 'Round', 'Acquired'].concat(labels.map(function (x) { return x.label; }))];
+      var rows = [['Player', 'Status', 'Team', 'Captain', 'Price', 'Overdraft', 'Round', 'Acquired', 'Team penalty'].concat(labels.map(function (x) { return x.label; }))];
       h.players.slice().sort(function (a, b) {
         var ta = captains[a.captain] ? captains[a.captain].team : '~';
         var tb = captains[b.captain] ? captains[b.captain].team : '~';
         return ta === tb ? (a.acquired || 0) - (b.acquired || 0) : (ta < tb ? -1 : 1);
       }).forEach(function (p) {
         var c = captains[p.captain] || {};
-        rows.push([p.name, STATUS[p.status] || p.status, c.team || '', c.name || '', p.price === null ? '' : p.price, p.round || '', p.acquired ? new Date(p.acquired).toISOString() : '']
+        rows.push([p.name, STATUS[p.status] || p.status, c.team || '', c.name || '', p.price === null ? '' : p.price, p.overdraft || '', p.round || '', p.acquired ? new Date(p.acquired).toISOString() : '', teamPenalty(captains[p.captain])]
           .concat(labels.map(function (x) { return p.cells[x.index] || ''; })));
       });
       CA.download(slug + '-players.csv', CSV.stringify(rows), 'text/csv;charset=utf-8');

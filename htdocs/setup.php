@@ -87,6 +87,7 @@ page_start('Set up', 'setup');
         <div class="suggest" id="suggest"></div>
       </div>
       <div class="captain-list" id="captain-list"></div>
+      <p class="muted small"><b>Bonus tokens</b> are added to this captain's starting tokens, for example to help a weaker captain outbid stronger ones. <b>Overdraft budget</b> is how far in total this captain may go over the max-bid cap (set the cap and the number of overdrafts in the next step). Leave both at 0 for an even auction.</p>
       <div class="row row-between">
         <button type="button" class="btn" id="add-captain"></button>
         <label class="check"><input type="checkbox" id="remove-captains" checked> Take captains out of the player pool</label>
@@ -114,6 +115,22 @@ page_start('Set up', 'setup');
         <label class="field"><span>Pause between players (s)</span><input class="input" type="number" inputmode="numeric" data-setting="intermission_seconds" min="2"></label>
       </div>
       <div class="notice" id="rules-note"></div>
+
+      <div>
+        <h3 class="section-title">Extra options</h3>
+        <p class="muted small">All off by default.</p>
+      </div>
+      <div class="options-grid">
+        <label class="field"><span>Max bid per player (% of each captain's starting tokens, 0 = no cap)</span><input class="input" type="number" inputmode="numeric" data-setting="max_bid_pct" min="0" max="100"></label>
+        <label class="field"><span>Overdrafts allowed per captain (0 = off)</span><input class="input" type="number" inputmode="numeric" data-setting="overdraft_max" min="0" max="20"></label>
+        <label class="field" id="penalty-field"><span>Overdraft penalty (shown on the team and in the results)</span><input class="input" type="text" id="overdraft-penalty" maxlength="200" placeholder="e.g. loses one map vote"></label>
+        <label class="field"><span>Substitute column (willing subs who don't sell in round 1 wait for the end)</span><select class="select" id="sub-col"></select></label>
+      </div>
+      <div class="notice small" id="options-note" hidden></div>
+      <div class="stack">
+        <label class="check"><input type="checkbox" id="allow-reject"> Let me reject the top bid during live bidding</label>
+        <div class="notice notice-warn small" id="reject-warn" hidden>You will be able to throw out any captain's top bid. Every rejection is shown to all captains in the activity feed and kept in the history, but it can still look like favouritism. Only turn this on if your captains agree to it. (Sealed bids use Undo instead.)</div>
+      </div>
     </section>
 
     <!-- Step 5: links -->
@@ -122,6 +139,7 @@ page_start('Set up', 'setup');
         <h2 class="section-title">Share the links</h2>
         <p class="muted small">Send each captain their own link. Anyone with a link can act as that person, so share them privately.</p>
       </div>
+      <div class="notice small" id="ready-summary"></div>
       <div class="link-list" id="link-list"></div>
       <div class="notice notice-warn small">When you press Start, the player order is shuffled and the first player comes up a few seconds later.</div>
       <button type="button" class="btn btn-good btn-lg btn-block" id="start-btn">Start the auction</button>

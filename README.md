@@ -9,11 +9,18 @@ A simple, no-login player draft auction. Upload a CSV of players, add your capta
   - **Live**: open bidding with a countdown that gets more time added with every bid.
   - **Sealed**: hidden bids revealed together. The highest bid wins, and a tie goes to whoever bid first.
 - **Private links instead of accounts**: the organiser gets a control link and each captain gets their own bidding link.
-- **Organiser controls**: pause, resume, sell now, skip, undo the last sale, finish.
+- **Ready-up**: captains press Ready on their link before the start, and the organiser sees who is ready. Starting is never blocked; the organiser just gets a warning.
+- **Organiser controls**: pause, resume, sell now, skip, undo the last sale, finish. Optionally, reject the top live bid (off by default; every rejection is shown to everyone in the activity feed and kept in the history).
 - **Fair rules, checked on the server**:
   - captains can't spend more tokens than they have or go past the team size;
+  - each captain always keeps the minimum bid back for every other open slot, so nobody can end up with an empty slot and no tokens;
   - the server owns the clock, so bids can't be faked or sent late.
+- **Balancing options** (all optional):
+  - **Bonus tokens** per captain, to help weaker captains outbid stronger ones;
+  - **Max bid per player**, as a % of each captain's own starting tokens;
+  - **Overdraft**: a captain may go over the cap using their own overdraft budget (set per captain by the organiser), a limited number of times, with a penalty the organiser writes (shown on the team, in the results and in the downloads).
 - **Unsold players** go to the back of the queue. When a round sells nobody, the leftovers are handed out free to the teams with open spots.
+- **Substitute pool**: pick a "willing to sub" column. Willing subs who don't sell in round 1 skip the extra rounds and fill empty slots first at the end.
 - **History**: every bid and sale is recorded. Download the results as CSV (players and teams, full bid log) or JSON.
 - **Two themes**: dark esports and clean light. Works on phones.
 

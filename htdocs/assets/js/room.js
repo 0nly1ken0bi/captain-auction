@@ -198,11 +198,15 @@
     $('[data-op="sell"]', bar).disabled = !lotOpen;
     $('[data-op="skip"]', bar).disabled = !lotOpen;
     $('[data-op="undo"]', bar).disabled = !anySold;
+    var reject = $('[data-op="reject"]', bar);
+    reject.hidden = !settings().allow_reject || S.auction.mode !== 'live';
+    reject.disabled = !(lotOpen && S.lot.mode === 'live' && S.lot.top_captain !== null);
   }
 
   var CONFIRM = {
     sell: 'Close bidding now? The player goes to the current top bid (or back to the queue if nobody bid).',
     skip: 'Send this player to the back of the queue? Any bids on them are dropped.',
+    reject: 'Reject the current top bid? The bid before it becomes the top bid again. Every captain sees this in the activity feed and it stays in the history.',
     undo: 'Undo the most recent sale? The tokens are refunded and that player comes up again next.',
     finish: 'Finish the auction now? Players still waiting are handed out free to teams with open spots, the rest stay undrafted. This cannot be undone.'
   };
@@ -244,7 +248,23 @@
     var status = S.auction.status;
 
     if (status === 'setup') {
-      stage.appendChild(el('div.waiting', el('h2', 'Waiting for the organiser'), el('p', 'The auction has not started yet. This page updates by itself.')));
+      var me0 = me();
+      var readyCount = S.captains.filter(function (c) { return c.ready; }).length;
+      var box = el('div.waiting', el('h2', 'Waiting for the organiser'), el('p', 'The auction has not started yet. This page updates by itself.'));
+      if (me0) {
+        box.appendChild(el('button.btn.btn-lg' + (me0.ready ? '' : '.btn-good'), {
+          type: 'button', disabled: bidding,
+          onclick: function () { setReady(!me0.ready, this); }
+        }, me0.ready ? 'Not ready after all' : "I'm ready"));
+        box.appendChild(el('p.small.muted.mt-3', me0.ready ? 'The organiser can see you are ready.' : 'Press this so the organiser knows you are here and ready to start.'));
+      }
+      box.appendChild(el('p.small.mt-3', readyCount + ' of ' + S.captains.length + ' captains ready'));
+      box.appendChild(el('div.sealed-status', S.captains.map(function (c) {
+        var chip = el('span.sealed-chip', { style: teamStyle(c) }, el('i'), c.name);
+        if (c.ready) chip.classList.add('done');
+        return chip;
+      })));
+      stage.appendChild(box);
       return;
     }
 
@@ -353,8 +373,28 @@
       return;
     }
 
+    // The server holds back the minimum bid for each of the captain's other open slots.
+    // The organiser may also cap one bid at a % of the captain's starting tokens; an overdraft can go past that cap.
+    var normal = typeof mine.max_bid === 'number' ? mine.max_bid : mine.tokens;
+    var cap = typeof mine.overdraft_max === 'number' ? Math.max(normal, mine.overdraft_max) : normal;
+    var reserveMax = typeof mine.reserve_max === 'number' ? mine.reserve_max : normal;
+    var reserve = mine.tokens - reserveMax;
+    if (cap < st.min_bid) {
+      card.appendChild(el('p.muted', 'You don\'t have enough tokens left to bid. Any open slots will be filled with free players at the end.'));
+      return;
+    }
+    if (mine.cap !== null && mine.cap !== undefined && normal < reserveMax) {
+      header.appendChild(el('span.small.muted', ' · max bid ', el('b', CA.num(normal)), ' (' + st.max_bid_pct + '% cap)'));
+    } else if (reserve > 0) {
+      header.appendChild(el('span.small.muted', ' · max bid ', el('b', CA.num(normal)), ' (' + CA.num(reserve) + ' kept for your other slots)'));
+    }
+    if (cap > normal) {
+      header.appendChild(el('span.small.muted', ' · overdraft up to ', el('b', CA.num(cap)),
+        ' (' + (st.overdraft_max - mine.overdrafts_used) + ' left' + (st.overdraft_penalty ? ', penalty: ' + st.overdraft_penalty : '') + ')'));
+    }
+
     var status = el('div.bid-status#bid-status');
-    var input = el('input.input.input-lg#bid-amount', { type: 'number', inputmode: 'numeric', min: st.min_bid, max: mine.tokens, step: 1, 'aria-label': 'Bid amount' });
+    var input = el('input.input.input-lg#bid-amount', { type: 'number', inputmode: 'numeric', min: st.min_bid, max: cap, step: 1, 'aria-label': 'Bid amount' });
 
     if (lot.mode === 'live') {
       var holding = lot.top_captain === mine.id;
@@ -363,20 +403,21 @@
       card.appendChild(el('div.bid-panel',
         el('div.bid-quick', quick.map(function (amount, i) {
           return el('button.btn' + (i === 0 ? '.btn-primary' : ''), {
-            type: 'button', disabled: holding || amount > mine.tokens || bidding,
+            type: 'button', disabled: holding || amount > cap || bidding,
+            title: amount > normal && amount <= cap ? 'Goes over your cap: uses an overdraft if you win' : '',
             onclick: function () { placeBid(amount); }
-          }, CA.num(amount));
+          }, CA.num(amount) + (amount > normal && amount <= cap ? ' (overdraft)' : ''));
         })),
         el('div.bid-custom', input, el('button.btn.btn-lg', { type: 'button', disabled: holding || bidding, onclick: function () { placeBid(parseInt(input.value, 10)); } }, 'Bid')),
         status));
-      input.placeholder = required > mine.tokens ? 'Not enough tokens' : 'Custom (' + CA.num(required) + '+)';
+      input.placeholder = required > cap ? 'Not enough tokens' : 'Custom (' + CA.num(required) + ' to ' + CA.num(cap) + ')';
       if (holding) setStatus('You hold the top bid.', 'good');
-      else if (required > mine.tokens) setStatus('The next bid (' + CA.num(required) + ') is more than you have left.', 'bad');
+      else if (required > cap) setStatus('The next bid (' + CA.num(required) + ') is more than you can spend on this player.', 'bad');
       input.addEventListener('keydown', function (e) { if (e.key === 'Enter') placeBid(parseInt(input.value, 10)); });
     } else {
       var passed = lot.my_passed;
       var myBid = lot.my_bid;
-      input.placeholder = 'Amount (' + CA.num(st.min_bid) + ' to ' + CA.num(mine.tokens) + ')';
+      input.placeholder = 'Amount (' + CA.num(st.min_bid) + ' to ' + CA.num(cap) + ')';
       card.appendChild(el('div.bid-panel',
         el('div.bid-custom', input, el('button.btn.btn-primary.btn-lg', { type: 'button', disabled: bidding, onclick: function () { placeSealed(parseInt(input.value, 10), false); } }, myBid !== null && myBid !== undefined ? 'Change bid' : 'Bid')),
         el('button.btn.btn-ghost', { type: 'button', disabled: bidding || passed, onclick: function () { placeSealed(null, true); } }, passed ? 'You passed' : 'Pass on this player'),
@@ -391,14 +432,38 @@
     function setStatus(text, kind) { status.textContent = text; status.className = 'bid-status' + (kind ? ' ' + kind : ''); }
   }
 
+  function setReady(ready, button) {
+    bidding = true;
+    CA.busy(button, CA.api('ready', { id: params.id, key: params.key, body: { ready: ready } }).then(function (data) {
+      bidding = false;
+      apply(data);
+      schedule();
+    })).catch(function (error) {
+      bidding = false;
+      CA.toast(error.message, 'bad');
+      schedule(100);
+    });
+  }
+
   function bidError(message) {
     var status = $('#bid-status');
     if (status) { status.textContent = message; status.className = 'bid-status bad'; }
     CA.toast(message, 'bad');
   }
 
+  /** Bids over the cap use an overdraft if they win: make the captain confirm and show the penalty. */
+  function overdraftOk(amount) {
+    var mine = me();
+    if (!mine || typeof mine.max_bid !== 'number' || amount <= mine.max_bid || amount > (mine.overdraft_max || 0)) return true;
+    var st = settings();
+    return window.confirm('This bid is over your cap of ' + CA.num(mine.max_bid) + '. If you win, it uses one of your overdrafts (' +
+      CA.num(amount - (mine.cap || 0)) + ' of your ' + CA.num(mine.overdraft_left) + ' overdraft tokens).' +
+      (st.overdraft_penalty ? '\n\nPenalty: ' + st.overdraft_penalty : '') + '\n\nBid anyway?');
+  }
+
   function placeBid(amount) {
     if (!(amount > 0)) { bidError('Enter a whole number of tokens.'); return; }
+    if (!overdraftOk(amount)) return;
     bidding = true;
     CA.api('bid', { id: params.id, key: params.key, body: { amount: amount } }).then(function (data) {
       bidding = false;
@@ -413,6 +478,7 @@
 
   function placeSealed(amount, pass) {
     if (!pass && !(amount > 0)) { bidError('Enter a whole number of tokens.'); return; }
+    if (!pass && !overdraftOk(amount)) return;
     bidding = true;
     CA.api('sealed', { id: params.id, key: params.key, body: pass ? { pass: true } : { amount: amount } }).then(function (data) {
       bidding = false;
@@ -435,24 +501,35 @@
     S.captains.forEach(function (c) {
       var list = el('ul.roster');
       c.roster.forEach(function (p) {
-        var item = el('li', el('span', p.name), el('span.price', p.free ? 'free' : CA.num(p.price)));
+        var item = el('li', el('span', p.name), el('span.price', { title: p.overdraft ? CA.num(p.overdraft) + ' over the cap (overdraft)' : '' },
+          p.free ? 'free' : CA.num(p.price) + (p.overdraft ? ' (OD)' : '')));
         if (live && rosterCounts[c.id] !== undefined && c.roster.length > rosterCounts[c.id] && p === c.roster[c.roster.length - 1]) item.classList.add('fresh');
         list.appendChild(item);
       });
       for (var i = c.roster.length; i < st.team_size; i++) list.appendChild(el('li.slot', el('span', 'Open slot')));
       rosterCounts[c.id] = c.roster.length;
-      var spent = st.start_tokens - c.tokens;
+      var start = c.start || st.start_tokens;
+      var spent = start - c.tokens;
+      var notes = [];
+      if (c.bonus) notes.push('+' + CA.num(c.bonus) + ' bonus tokens');
+      if (st.overdraft_max > 0 && st.max_bid_pct > 0 && c.overdraft_budget > 0) {
+        notes.push('Overdraft: ' + c.overdrafts_used + '/' + st.overdraft_max + ' used, ' + CA.num(c.overdraft_left) + ' of ' + CA.num(c.overdraft_budget) + ' left');
+      }
+      var penalty = c.overdrafts_used > 0 && st.overdraft_penalty
+        ? el('div.small.team-penalty', 'Penalty' + (c.overdrafts_used > 1 ? ' ×' + c.overdrafts_used : '') + ': ' + st.overdraft_penalty) : null;
       var team = el('div.team', { style: teamStyle(c) },
         el('div.team-head',
           el('div.grow', el('div.team-name', c.team), el('div.team-captain', c.name)),
           el('div.team-tokens', CA.num(c.tokens), el('small', live ? 'TOKENS LEFT' : 'SPENT ' + CA.num(spent)))),
-        el('div.team-bar', el('i', { style: { width: Math.max(0, Math.min(100, c.tokens / st.start_tokens * 100)) + '%' } })),
+        el('div.team-bar', el('i', { style: { width: Math.max(0, Math.min(100, c.tokens / start * 100)) + '%' } })),
+        notes.length ? el('div.tiny.muted', notes.join(' · ')) : null,
+        penalty,
         list);
       if (mine && mine.id === c.id) team.classList.add('me');
       container.appendChild(team);
     });
     var left = $('#pool-left');
-    if (left && S.counts) left.textContent = S.counts.drafted + ' drafted · ' + (S.counts.queued + S.counts.unsold) + ' to go';
+    if (left && S.counts) left.textContent = S.counts.drafted + ' drafted · ' + (S.counts.queued + S.counts.unsold) + ' to go' + (S.counts.setaside ? ' · ' + S.counts.setaside + ' subs waiting' : '');
   }
 
   // ------------------------------------------------------------ feed
@@ -476,6 +553,9 @@
       case 'undrafted': return e.player + ' was not drafted';
       case 'round': return e.note || ('Round ' + e.round + ' begins');
       case 'finish': return e.note || 'Auction finished';
+      case 'reject': return 'The organiser rejected ' + who + '\'s bid of ' + CA.num(e.amount) + ' on ' + e.player;
+      case 'overdraft': return who + ' used an overdraft (' + CA.num(e.amount) + ' over the cap) on ' + e.player + (e.note ? ' · ' + e.note : '');
+      case 'setaside': return e.note || 'Willing subs set aside for the end';
       default: return e.note || e.type;
     }
   }
@@ -484,7 +564,7 @@
     var feed = CA.clear($('#feed'));
     S.feed.forEach(function (e) {
       var c = captain(e.captain);
-      var cls = e.type === 'sold' || e.type === 'free' ? 'li.sold' : (['start', 'pause', 'resume', 'round', 'finish', 'skip', 'unsold', 'undo', 'undrafted'].indexOf(e.type) >= 0 ? 'li.sys' : 'li');
+      var cls = e.type === 'sold' || e.type === 'free' ? 'li.sold' : (['start', 'pause', 'resume', 'round', 'finish', 'skip', 'unsold', 'undo', 'undrafted', 'reject', 'overdraft', 'setaside'].indexOf(e.type) >= 0 ? 'li.sys' : 'li');
       feed.appendChild(el(cls, { style: teamStyle(c) }, el('span.dot'), el('span', eventText(e)), el('span.when', CA.timeOfDay(e.at))));
     });
     if (!S.feed.length) feed.appendChild(el('li.sys', 'Nothing yet.'));
@@ -547,7 +627,7 @@
     $('#room-finished').hidden = false;
     $('#bid-card').hidden = true;
     $('#finish-title').textContent = S.auction.title;
-    var spent = S.captains.reduce(function (sum, c) { return sum + (settings().start_tokens - c.tokens); }, 0);
+    var spent = S.captains.reduce(function (sum, c) { return sum + ((c.start || settings().start_tokens) - c.tokens); }, 0);
     $('#finish-sub').textContent = S.counts.drafted + ' players drafted to ' + S.captains.length + ' teams · ' + CA.num(spent) + ' tokens spent' + (S.counts.undrafted ? ' · ' + S.counts.undrafted + ' undrafted' : '');
     var actions = CA.clear($('#finish-actions'));
     actions.appendChild(el('a.btn.btn-primary', { href: CA.link('results.php', params.id, params.key) }, CA.svg(CA.icons.download, 16), ' Full results and downloads'));
