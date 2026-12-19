@@ -119,7 +119,9 @@
     var query = '?action=' + encodeURIComponent(action);
     if (options.id) query += '&a=' + encodeURIComponent(options.id);
     if (options.query) Object.keys(options.query).forEach(function (k) { query += '&' + k + '=' + encodeURIComponent(options.query[k]); });
-    var init = { method: options.body !== undefined ? 'POST' : 'GET', headers: { 'Accept': 'application/json' }, cache: 'no-store', credentials: 'omit' };
+    // same-origin: the host's security-check cookie must ride along or every call gets its challenge page.
+    // Access itself still comes only from the key header, which other sites cannot set.
+    var init = { method: options.body !== undefined ? 'POST' : 'GET', headers: { 'Accept': 'application/json' }, cache: 'no-store', credentials: 'same-origin' };
     if (options.key) init.headers['X-Auction-Key'] = options.key;
     if (options.body !== undefined) {
       init.headers['Content-Type'] = 'application/json';
@@ -130,6 +132,16 @@
         var data = null;
         try { data = JSON.parse(text); } catch (e) {}
         if (!data) {
+          // The host's browser check expired: reloading the page renews its cookie (at most once a minute).
+          if (text.indexOf('/aes.js') !== -1) {
+            var last = 0;
+            try { last = Number(sessionStorage.getItem('ca.recheck')) || 0; } catch (e) {}
+            if (Date.now() - last > 60000) {
+              try { sessionStorage.setItem('ca.recheck', String(Date.now())); } catch (e) {}
+              location.reload();
+              return new Promise(function () {});
+            }
+          }
           // Hosting sometimes answers with an HTML page (rate limit or security check).
           var err = new Error('The server did not answer properly. Reload the page and try again.');
           err.status = response.status;
