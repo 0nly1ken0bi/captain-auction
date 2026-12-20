@@ -933,3 +933,15 @@ body.drawer-pinned { padding-right: var(--pin-w); }
 .btn-max:hover:not(:disabled) { border-color: var(--warn); }
 .btn-max.armed { background: var(--warn); color: #1a1200; border-color: var(--warn); animation: max-armed 0.7s ease-in-out infinite alternate; }
 @keyframes max-armed { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--warn) 60%, transparent); } to { box-shadow: 0 0 0 5px color-mix(in srgb, var(--warn) 25%, transparent); } }
+
+/* Room left unchanged for 10 minutes: polling stops (free-host hit limit) until a tap. */
+.idle-note {
+  position: fixed; left: 50%; bottom: 1.25rem; transform: translateX(-50%); z-index: 60;
+  display: flex; flex-direction: column; gap: .15rem; align-items: center; text-align: center;
+  max-width: calc(100vw - 2rem); padding: .75rem 1.1rem; border-radius: 12px; cursor: pointer;
+  background: var(--surface-2); color: var(--ink); border: 1px solid var(--warn);
+  box-shadow: var(--shadow); font: inherit;
+}
+.idle-note strong { color: var(--warn); }
+.idle-note span { color: var(--ink-2); font-size: .9rem; }
+.idle-note[hidden] { display: none; }

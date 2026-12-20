@@ -6,6 +6,30 @@ DirectoryIndex index.php index.html
   Header always set Referrer-Policy "no-referrer"
 </IfModule>
 
+# Browsers keep styles, scripts, images and fonts for a week, so moving between pages doesn't
+# re-request them (the free host counts every request). Pages link CSS/JS with ?v=<file time>,
+# so a deploy still reaches everyone at once. Pages and API answers are never cached.
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresByType text/css "access plus 7 days"
+  ExpiresByType application/javascript "access plus 7 days"
+  ExpiresByType text/javascript "access plus 7 days"
+  ExpiresByType image/png "access plus 7 days"
+  ExpiresByType image/jpeg "access plus 7 days"
+  ExpiresByType image/gif "access plus 7 days"
+  ExpiresByType image/webp "access plus 7 days"
+  ExpiresByType image/svg+xml "access plus 7 days"
+  ExpiresByType image/x-icon "access plus 7 days"
+  ExpiresByType image/vnd.microsoft.icon "access plus 7 days"
+  ExpiresByType font/woff2 "access plus 7 days"
+  ExpiresByType font/woff "access plus 7 days"
+</IfModule>
+<FilesMatch "\.(css|js|png|jpe?g|gif|webp|svg|ico|woff2?)$">
+  <IfModule mod_headers.c>
+    Header set Cache-Control "public, max-age=604800"
+  </IfModule>
+</FilesMatch>
+
 # Keep the sample download as plain text, never run anything from assets.
 <FilesMatch "\.(csv)$">
   <IfModule mod_headers.c>

@@ -28,27 +28,47 @@
 
   // ------------------------------------------------------------ polling
 
+  // The free host counts every request against a daily limit, so the room asks as rarely as it can:
+  // never from a hidden tab, every 10 s while nothing can move, and not at all once it has sat
+  // unchanged for 10 minutes (a tap anywhere picks it up again).
+  var IDLE_MS = 10 * 60 * 1000;
+  var lastChange = Date.now();
+  var idle = false;
+
   function pollDelay() {
-    if (document.hidden) return 6000;
     if (!S) return 2000;
     var status = S.auction.status;
     if (status === 'finished') return 0;
-    if (status === 'setup' || status === 'paused') return 3000;
-    if (S.lot && S.lot.status === 'open') return 1200;
-    return 1500;
+    if (status === 'setup' || status === 'paused') return 10000;
+    return 2000;
   }
 
   function schedule(delay) {
     clearTimeout(pollTimer);
+    if (document.hidden || idle) return;
     if (delay === undefined) delay = pollDelay();
     if (delay > 0) pollTimer = setTimeout(poll, delay);
+  }
+
+  function setIdle(on) {
+    idle = on;
+    var note = $('#idle-note');
+    if (note) note.hidden = !on;
+    if (!on) lastChange = Date.now();
+  }
+
+  function wake() {
+    if (!idle) return;
+    setIdle(false);
+    schedule(50);
   }
 
   function poll() {
     CA.api('state', { id: params.id, key: params.key, query: { v: version } }).then(function (data) {
       failures = 0;
       setOffline(false);
-      if (data.changed) apply(data);
+      if (data.changed) { lastChange = Date.now(); apply(data); }
+      else if (Date.now() - lastChange > IDLE_MS && S && S.auction.status !== 'finished') setIdle(true);
       schedule();
     }).catch(function (error) {
       if (error.status === 403 || error.status === 404) {
@@ -62,7 +82,17 @@
     });
   }
 
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) schedule(50); });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { clearTimeout(pollTimer); return; }
+    setIdle(false);
+    schedule(50);
+  });
+  document.body.appendChild(el('button.idle-note#idle-note', { type: 'button', hidden: true, onclick: wake },
+    el('strong', 'Live updates paused'),
+    el('span', 'Nothing changed for 10 minutes. Tap anywhere to carry on.')));
+  // Any tap or key press wakes an idle room (the note itself is one big button).
+  document.addEventListener('pointerdown', wake, true);
+  document.addEventListener('keydown', wake, true);
 
   // ------------------------------------------------------------ helpers
 
