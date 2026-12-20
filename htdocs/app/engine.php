@@ -429,6 +429,8 @@ function start_auction(string $auctionId): void
             "UPDATE ca_auctions SET status = 'live', started_at = ?, round_no = 1, round_sales = 0, lot_count = 0, current_lot_id = NULL, next_lot_at = ?, paused_remaining_ms = NULL WHERE id = ?",
             [$now, $now + 4000, $auctionId]
         );
+        // The all-time "auctions run" count on the home page. It never goes down.
+        db_exec('INSERT INTO ca_counter (id, auctions_run) VALUES (1, 1) ON DUPLICATE KEY UPDATE auctions_run = auctions_run + 1');
         $auction['round_no'] = 1;
         log_event($auction, 'start', ['note' => count($playerIds) . ' players, ' . $captainCount . ' captains, ' . $auction['mode'] . ' bidding']);
         bump_version($auctionId);

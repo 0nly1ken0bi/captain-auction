@@ -537,5 +537,32 @@ $GLOBALS['CA_CONFIG']['pusher']['cluster'] = 'eu/../x';
 check(live_client_info('abc') === null, 'a malformed cluster switches live updates off');
 unset($GLOBALS['CA_CONFIG']['pusher']);
 
+echo "- home page counts\n";
+require_once __DIR__ . '/../htdocs/app/counts.php';
+$shortCases = [0 => '0', 7 => '7', 998 => '998', 999 => '999', 1000 => '1K', 1001 => '1K', 1540 => '1.54K', 1549 => '1.54K',
+    1999 => '1.99K', 2310 => '2.31K', 10000 => '10K', 11570 => '11.57K', 99999 => '99.99K', 100000 => '100K',
+    999999 => '999.99K', 1000000 => '1M', 1250000 => '1.25M', 2000000000 => '2B'];
+foreach ($shortCases as $n => $want) {
+    check(format_count($n) === $want, "count {$n} shows as {$want} (got " . format_count($n) . ')');
+}
+$before = site_counts();
+[$counted] = setup_auction('live', 4, ['start_tokens' => 100, 'team_size' => 1, 'min_bid' => 10, 'increment' => 5]);
+check(site_counts()['run'] === $before['run'], 'creating an auction does not count it as run');
+start_auction($counted['id']);
+$after = site_counts();
+check($after['run'] === $before['run'] + 1, 'starting an auction adds one to the all-time count');
+check($after['live'] === $before['live'] + 1, 'a started auction shows as live');
+foreach (explode(';', file_get_contents(__DIR__ . '/../htdocs/app/migrations/005_site_counter.sql')) as $sql) {
+    $sql = trim(preg_replace('/^\s*--.*$/m', '', $sql));
+    if ($sql !== '') {
+        db()->exec($sql);
+    }
+}
+check(site_counts()['run'] === $after['run'], 'running the counter migration again never resets the total');
+advance(3600001);
+check(site_counts()['live'] === $before['live'], 'an auction quiet for over an hour stops counting as live');
+db_exec('DELETE FROM ca_auctions WHERE id = ?', [$counted['id']]);
+check(site_counts()['run'] === $after['run'], 'deleting old auctions never lowers the all-time count');
+
 echo "{$checks} checks, {$failures} failed\n";
 exit($failures ? 1 : 0);
