@@ -946,17 +946,36 @@ body.drawer-pinned { padding-right: var(--pin-w); }
 .idle-note span { color: var(--ink-2); font-size: .9rem; }
 .idle-note[hidden] { display: none; }
 
-/* Home page: auctions live now · auctions run */
-.site-counts {
-  display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: .25rem .6rem;
-  margin: 0; font-size: .9rem; color: var(--ink-3);
+/* Build hash at the start of the top bar links */
+.topnav .nav-build {
+  font-family: var(--mono); font-size: 0.82rem; font-weight: 700; letter-spacing: 0.02em;
+  color: var(--good);
 }
-.site-count b { color: var(--ink); font-weight: 800; font-variant-numeric: tabular-nums; }
-.site-count + .site-count::before { content: "\00B7"; margin-right: .6rem; color: var(--ink-3); }
-.site-count-live b { color: var(--good); }
-.site-count-dot {
-  display: inline-block; width: .5rem; height: .5rem; margin-right: .4rem; border-radius: 50%;
-  background: var(--good); vertical-align: middle; animation: site-count-pulse 1.6s ease-in-out infinite;
+.topnav a.nav-build:hover { text-decoration: underline; }
+@media (max-width: 520px) { .topnav .nav-build { display: none; } }
+
+/* Home page top bar: Live and Total auction counts, after a divider */
+.nav-stats {
+  display: flex; align-items: center; gap: var(--sp-3);
+  padding-left: var(--sp-3); border-left: 1px solid var(--line);
 }
-@keyframes site-count-pulse { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .site-count-dot { animation: none; } }
+.nav-stat {
+  display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap;
+  color: var(--ink-2); font-size: 0.85rem; font-weight: 600;
+}
+.nav-stat b { font-size: 1rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.nav-stat-live b { color: var(--good); }
+.nav-stat-total b { color: var(--accent-2); }
+.nav-stat-dot {
+  width: 8px; height: 8px; border-radius: 50%; background: var(--good);
+  box-shadow: 0 0 6px var(--good); animation: nav-stat-pulse 1.8s ease-in-out infinite;
+}
+@keyframes nav-stat-pulse { 50% { opacity: .4; } }
+@media (prefers-reduced-motion: reduce) { .nav-stat-dot { animation: none; } }
+@media (max-width: 520px) {
+  .page-home .brand-name { display: none; }
+  .page-home .topnav { gap: var(--sp-2); }
+  .nav-stats { gap: var(--sp-2); padding-left: var(--sp-2); }
+  .nav-stat { font-size: 0.78rem; gap: .3rem; }
+  .nav-stat b { font-size: 0.9rem; }
+}

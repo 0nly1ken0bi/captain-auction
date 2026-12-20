@@ -17,7 +17,7 @@ if (isset($GLOBALS['CA_CONFIG']) || is_file(__DIR__ . '/app/config.php')) {
     }
 }
 
-page_start('', 'home');
+page_start('', 'home', $counts);
 ?>
 <main class="wrap">
   <section class="hero">
@@ -42,16 +42,6 @@ page_start('', 'home');
       </label>
       <button class="btn btn-primary btn-lg btn-block" type="submit" id="create-btn">Create auction</button>
       <p class="hint center">Already running one? Open it from <a href="history.php">Past auctions</a> or your organiser link.</p>
-<?php if ($counts !== null && ($counts['live'] > 0 || $counts['run'] > 0)): ?>
-      <p class="site-counts center">
-<?php if ($counts['live'] > 0): ?>
-        <span class="site-count site-count-live"><span class="site-count-dot" aria-hidden="true"></span><b><?= e(format_count($counts['live'])) ?></b> <?= $counts['live'] === 1 ? 'auction' : 'auctions' ?> live now</span>
-<?php endif; ?>
-<?php if ($counts['run'] > 0): ?>
-        <span class="site-count"><b><?= e(format_count($counts['run'])) ?></b> <?= $counts['run'] === 1 ? 'auction' : 'auctions' ?> run</span>
-<?php endif; ?>
-      </p>
-<?php endif; ?>
     </form>
   </section>
 </main>
