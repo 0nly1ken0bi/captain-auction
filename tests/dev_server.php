@@ -15,6 +15,13 @@ $GLOBALS['CA_CONFIG'] = [
         'pass' => getenv('DB_PASS') ?: '',
     ],
 ];
+// Optional live updates: set all four PUSHER_* variables (same names as the GitHub secrets).
+if (getenv('PUSHER_APP_ID') && getenv('PUSHER_KEY') && getenv('PUSHER_SECRET') && getenv('PUSHER_CLUSTER')) {
+    $GLOBALS['CA_CONFIG']['pusher'] = [
+        'app_id' => getenv('PUSHER_APP_ID'), 'key' => getenv('PUSHER_KEY'),
+        'secret' => getenv('PUSHER_SECRET'), 'cluster' => getenv('PUSHER_CLUSTER'),
+    ];
+}
 
 $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 if (str_starts_with($path, '/app/')) {

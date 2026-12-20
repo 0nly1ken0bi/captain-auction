@@ -521,5 +521,21 @@ check($capFields === ['ING Player ID', 'Peak Rank'], 'captains never see Discord
 check(in_array('Discord Username', $orgFields, true) && count($orgFields) === 4, 'the organiser still sees every chosen column on the block');
 check(!is_contact_label('ING Player ID') && is_contact_label('discord') && is_contact_label('Phone number'), 'contact columns are spotted by their label');
 
+echo "- live updates (Pusher)\n";
+check(live_client_info('abc') === null, 'no Pusher settings: live updates are off and the room polls');
+$GLOBALS['CA_LIVE_CHANGED'] = [];
+bump_version('x');
+check(isset($GLOBALS['CA_LIVE_CHANGED']['x']), 'a version bump queues an announcement for that auction');
+live_announce_changes();
+check(empty($GLOBALS['CA_LIVE_CHANGED']), 'announcing clears the queue (and does nothing without settings)');
+$GLOBALS['CA_CONFIG']['pusher'] = ['app_id' => '1', 'key' => 'k', 'secret' => 's1', 'cluster' => 'eu'];
+$info = live_client_info('abc');
+check($info !== null && $info['key'] === 'k' && $info['cluster'] === 'eu' && !isset($info['secret']), 'browsers get the key and cluster, never the secret');
+check($info['channel'] === live_channel('abc', 's1') && $info['channel'] !== live_channel('abd', 's1'), 'each auction has its own channel');
+check(strpos($info['channel'], 'abc') === false && $info['channel'] !== live_channel('abc', 's2'), 'the channel cannot be worked out from the auction id');
+$GLOBALS['CA_CONFIG']['pusher']['cluster'] = 'eu/../x';
+check(live_client_info('abc') === null, 'a malformed cluster switches live updates off');
+unset($GLOBALS['CA_CONFIG']['pusher']);
+
 echo "{$checks} checks, {$failures} failed\n";
 exit($failures ? 1 : 0);

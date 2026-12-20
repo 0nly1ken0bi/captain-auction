@@ -42,4 +42,5 @@ if (config('debug')) {
 
 require __DIR__ . '/db.php';
 require __DIR__ . '/migrate.php';
+require __DIR__ . '/live.php';
 require __DIR__ . '/engine.php';

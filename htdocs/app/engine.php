@@ -182,6 +182,7 @@ function lock_auction(string $auctionId): array
 function bump_version(string $auctionId): void
 {
     db_exec('UPDATE ca_auctions SET version = version + 1, updated_at = ? WHERE id = ?', [now_ms(), $auctionId]);
+    live_mark_changed($auctionId);   // announced over Pusher once the response is out (live.php)
 }
 
 function log_event(array $auction, string $type, array $fields = []): void

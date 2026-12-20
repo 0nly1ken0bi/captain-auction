@@ -13,7 +13,27 @@ header('X-Content-Type-Options: nosniff');
 function respond(array $body, int $status = 200): void
 {
     http_response_code($status);
-    echo json_encode($body, JSON_UNESCAPED_UNICODE);
+    $json = (string) json_encode($body, JSON_UNESCAPED_UNICODE);
+    if (empty($GLOBALS['CA_LIVE_CHANGED']) || !live_settings()) {
+        echo $json;
+        exit;
+    }
+    // Something changed: send the answer first, then tell everyone else in the room over Pusher.
+    header('Content-Length: ' . strlen($json));
+    header('Connection: close');
+    echo $json;
+    if (function_exists('fastcgi_finish_request')) {
+        fastcgi_finish_request();
+    } elseif (function_exists('litespeed_finish_request')) {
+        litespeed_finish_request();
+    } else {
+        while (ob_get_level() > 0) {
+            ob_end_flush();
+        }
+        flush();
+    }
+    ignore_user_abort(true);
+    live_announce_changes();
     exit;
 }
 
@@ -128,7 +148,7 @@ try {
         case 'state':
             $access = require_access($auctionId);
             auction_tick($auctionId);
-            respond(['ok' => true] + auction_state($auctionId, $access, (int) ($_GET['v'] ?? 0)));
+            respond(['ok' => true, 'live' => live_client_info($auctionId)] + auction_state($auctionId, $access, (int) ($_GET['v'] ?? 0)));
 
         case 'bid':
             $access = require_access($auctionId, 'captain');

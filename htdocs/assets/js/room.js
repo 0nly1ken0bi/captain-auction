@@ -28,10 +28,12 @@
 
   // ------------------------------------------------------------ polling
 
-  // The free host counts every request against a daily limit, so the room asks as rarely as it can:
-  // never from a hidden tab, every 10 s while nothing can move, and not at all once it has sat
-  // unchanged for 10 minutes (a tap anywhere picks it up again).
+  // The free host counts every request against a daily limit. With live updates on (Pusher), the
+  // server announces each change and the room fetches only then, plus a slow check every 30 s in case
+  // an announcement was missed. Without them it polls: never from a hidden tab, every 10 s while
+  // nothing can move, and not at all once it has sat unchanged for 10 minutes (a tap picks it up again).
   var IDLE_MS = 10 * 60 * 1000;
+  var SAFETY_MS = 30000;
   var lastChange = Date.now();
   var idle = false;
 
@@ -39,6 +41,7 @@
     if (!S) return 2000;
     var status = S.auction.status;
     if (status === 'finished') return 0;
+    if (live.on) return SAFETY_MS;
     if (status === 'setup' || status === 'paused') return 10000;
     return 2000;
   }
@@ -50,11 +53,96 @@
     if (delay > 0) pollTimer = setTimeout(poll, delay);
   }
 
+  // Idle stops the checks. With live updates on, announcements still arrive, so no note is needed.
   function setIdle(on) {
     idle = on;
     var note = $('#idle-note');
-    if (note) note.hidden = !on;
+    if (note) note.hidden = !(on && !live.on);
     if (!on) lastChange = Date.now();
+  }
+
+  // ------------------------------------------------------------ live updates (Pusher WebSocket)
+  // A minimal client for Pusher's public protocol (v7): connect, subscribe to this auction's channel,
+  // answer pings, reconnect with backoff. Messages carry only { v }: the new version number.
+
+  var live = { on: false, ws: null, info: null, retry: 0, retryTimer: null, quietTimer: null, gaveUp: false };
+
+  function liveStart(info) {
+    if (!info || live.gaveUp || !window.WebSocket) return;
+    if (live.info && live.info.channel === info.channel && live.ws) return;
+    live.info = info;
+    liveConnect();
+  }
+
+  function liveConnect() {
+    clearTimeout(live.retryTimer);
+    if (!live.info || (S && S.auction.status === 'finished')) return;
+    var url = 'wss://ws-' + live.info.cluster + '.pusher.com/app/' + encodeURIComponent(live.info.key) +
+      '?protocol=7&client=captain-auction&version=1.0&flash=false';
+    var ws;
+    try { ws = new WebSocket(url); } catch (e) { liveRetry(); return; }
+    live.ws = ws;
+    var timeoutSecs = 120;
+
+    function send(event, data) {
+      if (ws.readyState === 1) ws.send(JSON.stringify({ event: event, data: data || {} }));
+    }
+    // No message for a while: ping; still nothing 30 s later: treat the connection as dead.
+    function quiet() {
+      clearTimeout(live.quietTimer);
+      live.quietTimer = setTimeout(function () {
+        send('pusher:ping');
+        live.quietTimer = setTimeout(function () { try { ws.close(); } catch (e) {} }, 30000);
+      }, timeoutSecs * 1000);
+    }
+
+    ws.onmessage = function (msg) {
+      quiet();
+      var m;
+      try { m = JSON.parse(msg.data); } catch (e) { return; }
+      var data = m.data;
+      if (typeof data === 'string') { try { data = JSON.parse(data); } catch (e) { data = {}; } }
+      if (m.event === 'pusher:connection_established') {
+        if (data && data.activity_timeout) timeoutSecs = Math.max(30, Math.min(120, data.activity_timeout));
+        send('pusher:subscribe', { channel: live.info.channel });
+      } else if (m.event === 'pusher_internal:subscription_succeeded') {
+        live.retry = 0;
+        liveSetOn(true);
+        schedule(50);   // catch anything announced before the subscription was in place
+      } else if (m.event === 'pusher:ping') {
+        send('pusher:pong');
+      } else if (m.event === 'pusher:error') {
+        // 4000-4099: the app or key is wrong or the account refused us; don't keep trying.
+        if (data && data.code >= 4000 && data.code < 4100) live.gaveUp = true;
+      } else if (m.event === 'changed' && data && data.v > version) {
+        lastChange = Date.now();
+        if (idle) { idle = false; }
+        if (!document.hidden) schedule(30);   // hidden tabs fetch once when shown again
+      }
+    };
+    ws.onclose = function (e) {
+      clearTimeout(live.quietTimer);
+      if (live.ws === ws) live.ws = null;
+      if (e && e.code >= 4000 && e.code < 4100) live.gaveUp = true;
+      liveSetOn(false);
+      liveRetry(e && e.code >= 4200 && e.code < 4300 ? 1000 : 0);
+    };
+    ws.onerror = function () { /* onclose follows */ };
+  }
+
+  function liveRetry(fixedMs) {
+    if (live.gaveUp || !live.info) return;
+    live.retry++;
+    var wait = fixedMs || Math.min(60000, 3000 * Math.pow(2, live.retry - 1));
+    live.retryTimer = setTimeout(liveConnect, wait);
+  }
+
+  // Going off: polling takes over at once. Coming on: polling drops to the slow safety check.
+  function liveSetOn(on) {
+    if (live.on === on) return;
+    live.on = on;
+    setIdle(idle);
+    schedule();
   }
 
   function wake() {
@@ -67,7 +155,13 @@
     CA.api('state', { id: params.id, key: params.key, query: { v: version } }).then(function (data) {
       failures = 0;
       setOffline(false);
+      if (data.live) liveStart(data.live);
       if (data.changed) { lastChange = Date.now(); apply(data); }
+      if (S && S.auction.status === 'finished' && live.info) {   // nothing more will change
+        live.gaveUp = true;
+        clearTimeout(live.retryTimer);
+        if (live.ws) try { live.ws.close(); } catch (e) {}
+      }
       else if (Date.now() - lastChange > IDLE_MS && S && S.auction.status !== 'finished') setIdle(true);
       schedule();
     }).catch(function (error) {
