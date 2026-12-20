@@ -49,6 +49,7 @@
     state.labels = (setup.columns && setup.columns.labels) || [];
     state.nameIndex = (setup.columns && setup.columns.name_index) || 0;
     state.visible = (setup.columns && setup.columns.visible) || [];
+    state.idIndex = setup.columns && typeof setup.columns.id_index === 'number' ? setup.columns.id_index : guessIdColumn();
     state.rows = (setup.players || []).map(function (p) { return pad(p.cells || []); });
     state.captains = (setup.captains || []).map(captainFromServer);
     if (setup.captains && setup.captains.length) state.saved = setup;
@@ -201,6 +202,7 @@
     state.rows = body;
     state.nameIndex = guessNameColumn();
     state.visible = guessVisible();
+    state.idIndex = guessIdColumn();
     CA.toast(body.length + ' players loaded', 'good');
     renderPlayers();
   }
@@ -250,6 +252,16 @@
     state.rows = state.rows.map(function (r) { return keep.map(function (i) { return r[i] === undefined ? '' : r[i]; }); });
     state.nameIndex = remap[state.nameIndex] !== undefined ? remap[state.nameIndex] : 0;
     state.visible = state.visible.filter(function (i) { return remap[i] !== undefined; }).map(function (i) { return remap[i]; });
+    state.idIndex = remap[state.idIndex] !== undefined ? remap[state.idIndex] : -1;
+  }
+
+  /** Same rule as guess_id_column() in engine.php: "ING Player ID", "Game ID", "UID", never Discord or contact columns. */
+  function guessIdColumn() {
+    for (var i = 0; i < state.labels.length; i++) {
+      var l = state.labels[i];
+      if (i !== state.nameIndex && /\bid\b|\buid\b/i.test(l) && !/discord|e-?mail|phone|captain/i.test(l)) return i;
+    }
+    return -1;
   }
 
   function guessNameColumn() {
@@ -299,6 +311,12 @@
   $('#name-col').addEventListener('change', function () {
     state.nameIndex = Number(this.value);
     state.visible = state.visible.filter(function (i) { return i !== state.nameIndex; });
+    if (state.idIndex === state.nameIndex) state.idIndex = -1;
+    renderColumns();
+  });
+
+  $('#id-col').addEventListener('change', function () {
+    state.idIndex = Number(this.value);
     renderColumns();
   });
 
@@ -316,6 +334,12 @@
     state.labels.forEach(function (label, i) {
       select.appendChild(el('option', { value: i, selected: i === state.nameIndex }, label + ' (e.g. ' + (state.rows[0] ? state.rows[0][i] || '' : '') + ')'));
     });
+    var idSelect = CA.clear($('#id-col'));
+    idSelect.appendChild(el('option', { value: -1, selected: state.idIndex < 0 }, 'None (name only)'));
+    state.labels.forEach(function (label, i) {
+      if (i === state.nameIndex) return;
+      idSelect.appendChild(el('option', { value: i, selected: i === state.idIndex }, label + ' (e.g. ' + (state.rows[0] ? state.rows[0][i] || '' : '') + ')'));
+    });
     var list = CA.clear($('#col-list'));
     state.labels.forEach(function (label, i) {
       var isName = i === state.nameIndex;
@@ -326,7 +350,8 @@
       });
       var item = el('label.col-item', box,
         el('div.grow', el('b', label), el('div.col-sample', sampleFor(i))),
-        isName ? el('span.pill.pill-accent', 'Name') : null);
+        isName ? el('span.pill.pill-accent', 'Name') : null,
+        i === state.idIndex ? el('span.pill', { title: 'Shown on the public flyer and to every captain' }, 'Game ID') : null);
       if (isName) item.classList.add('is-name');
       list.appendChild(item);
     });
@@ -437,7 +462,7 @@
 
   // ---- Advanced options: each is its own card with an on/off switch.
 
-  var OPTIONS = ['cap', 'overdraft', 'bonus', 'subs', 'reject'];
+  var OPTIONS = ['cap', 'overdraft', 'bonus', 'subs', 'pool', 'reject'];
   var adv = null;          // which options are switched on
   var rulesReady = false;  // the rules form has been filled at least once
 
@@ -450,6 +475,7 @@
       overdraft: st.max_bid_pct > 0 && st.overdraft_max > 0,
       bonus: state.captains.some(function (c) { return c.bonus > 0; }),
       subs: typeof st.sub_column === 'number' && st.sub_column >= 0,
+      pool: !!st.player_list,
       reject: !!st.allow_reject
     };
     return adv;
@@ -549,6 +575,7 @@
     var subValue = $('#sub-col').value;
     st.sub_column = a.subs && subValue !== '' ? Number(subValue) : -1;
     st.allow_reject = a.reject ? 1 : 0;
+    st.player_list = a.pool ? 1 : 0;
   }
 
   /** The column most likely to hold "willing to be a substitute" answers, or -1. */
@@ -643,7 +670,7 @@
       title: state.title,
       mode: state.mode,
       settings: state.settings,
-      columns: { labels: state.labels, name_index: state.nameIndex, visible: state.visible },
+      columns: { labels: state.labels, name_index: state.nameIndex, visible: state.visible, id_index: state.idIndex },
       players: poolRows().map(function (r) { return { cells: r }; }),
       captains: state.captains.map(function (c) {
         return { id: c.id, name: c.name, team: c.team, bonus: bonusOf(c), overdraft: state.settings.overdraft_max > 0 ? (c.overdraft || 0) : 0 };
@@ -762,6 +789,17 @@
     });
     list.appendChild(el('div.row',
       el('button.btn.btn-sm', { type: 'button', onclick: function () { CA.copy(all.join('\n'), 'All captain links'); } }, CA.svg(CA.icons.copy, 16), ' Copy all captain links')));
+    // Player list shared: a read-only flyer link that is safe to post publicly.
+    if (setup.flyer) {
+      var flyerUrl = CA.link('flyer.php', params.id, setup.flyer);
+      list.appendChild(el('div.flyer-share',
+        el('div.flyer-share-head', CA.svg(CA.icons.list, 16), el('b', 'Player list flyer'),
+          el('span.muted.small', 'View only. Safe to post publicly, for example in your Discord.')),
+        el('div.flyer-share-row',
+          el('div.url', { title: flyerUrl }, flyerUrl),
+          el('a.btn.btn-sm', { href: flyerUrl, target: '_blank', rel: 'noopener' }, 'Open'),
+          el('button.btn.btn-sm', { type: 'button', onclick: function () { CA.copy(flyerUrl, 'Flyer link'); } }, CA.svg(CA.icons.copy, 16), ' Copy'))));
+    }
   }
 
   $('#start-btn').addEventListener('click', function () {

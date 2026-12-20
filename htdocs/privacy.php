@@ -5,14 +5,14 @@ page_start('Privacy', 'legal');
 ?>
 <main class="wrap wrap-narrow">
   <article class="card legal">
-    <p class="eyebrow">Last updated 19 December 2026</p>
+    <p class="eyebrow">Last updated 20 December 2026</p>
     <h1 class="page-title">Privacy</h1>
     <p>Captain Auction is a free hobby tool for running player draft auctions. It has no accounts, no ads and no tracking. This page explains what it stores, who can see it and when it is deleted.</p>
 
     <h2>What is stored</h2>
     <ul>
       <li><b>The player list the organiser uploads</b>, exactly as uploaded: every column in the file. Captains only see the name column and the columns the organiser picks, but all of it is stored.</li>
-      <li><b>Captain and team names</b>, and the auction's rules.</li>
+      <li><b>Captain and team names</b>, the auction's rules, and the players each captain starred on their player list.</li>
       <li><b>Everything that happens in the auction</b>: bids, sales, the activity log and when each thing happened.</li>
       <li><b>The private link keys.</b> The organiser key is only kept as a one-way hash.</li>
     </ul>
@@ -22,7 +22,7 @@ page_start('Privacy', 'legal');
     <p>To stop one connection from creating hundreds of auctions, new auctions are counted per connection for one hour. The connection's address is never stored as-is: only a one-way keyed hash, deleted once the hour has passed.</p>
 
     <h2>Your browser</h2>
-    <p>Your theme choice and your <a href="history.php">Past auctions</a> list are saved in your own browser (local storage), not on the server. Remove an auction from that list there, or clear your browser's site data to remove everything.</p>
+    <p>Your theme choice, whether you pinned the player list open, and your <a href="history.php">Past auctions</a> list are saved in your own browser (local storage), not on the server. Remove an auction from that list there, or clear your browser's site data to remove everything.</p>
 
     <h2>Hosting</h2>
     <p>The site is hosted by InfinityFree. Like any web host, their servers may keep standard access logs, and they set a cookie for their browser security check so the site can load. That cookie is theirs and is only used for that check.</p>
@@ -32,8 +32,9 @@ page_start('Privacy', 'legal');
       <li>There is no public list of auctions, and search engines are asked not to index the pages.</li>
       <li>Anyone with the <b>organiser link</b> can see and change everything, including hidden columns.</li>
       <li>Anyone with a <b>captain link</b> can bid as that captain and see the auction, the teams, the bids and the columns the organiser chose to show.</li>
+      <li>If the organiser switches on <b>Player list for captains</b>, captains can also browse every player's name and game ID. A captain sees the other columns the organiser chose to show in that list only for the players they drafted. Players a captain stars before the start are stored with the auction and only shown back to that captain, not to other captains or the organiser. The organiser also gets a <b>flyer link</b>. Anyone with the flyer link can see each player's name, game ID and which team drafted them, and nothing else. It can't bid, change anything or open captain links, and it stops working if the organiser switches the option off.</li>
     </ul>
-    <p>Links are the only key, so share them privately.</p>
+    <p>Links are the only key, so share them privately. The flyer link is the only one meant to be posted where others can see it.</p>
 
     <h2>How long it is kept</h2>
     <div class="table-wrap">

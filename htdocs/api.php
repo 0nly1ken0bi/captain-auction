@@ -98,7 +98,7 @@ try {
     $action = (string) ($_GET['action'] ?? '');
     $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
     $auctionId = preg_replace('/[^A-Za-z0-9]/', '', (string) ($_GET['a'] ?? ''));
-    $writes = ['create', 'save_setup', 'start', 'bid', 'sealed', 'control', 'ready', 'delete'];
+    $writes = ['create', 'save_setup', 'start', 'bid', 'sealed', 'control', 'ready', 'stars', 'delete'];
     if (in_array($action, $writes, true) && $method !== 'POST') {
         respond(['ok' => false, 'error' => 'Use POST.'], 405);
     }
@@ -161,12 +161,34 @@ try {
             set_captain_ready($auctionId, $access['captain_id'], !empty($body['ready']));
             respond(['ok' => true] + auction_state($auctionId, $access));
 
+        case 'stars':
+            // A captain's own shortlist from their player list. Only ever read back by that captain.
+            $access = require_access($auctionId, 'captain');
+            $body = request_body();
+            $names = is_array($body['names'] ?? null) ? array_slice($body['names'], 0, CA_LIMITS['players']) : [];
+            respond(['ok' => true, 'starred' => set_captain_stars($auctionId, (int) $access['captain_id'], $names)]);
+
         case 'control':
             $access = require_access($auctionId, 'organiser');
             $body = request_body();
             auction_tick($auctionId);
             organiser_control($auctionId, (string) ($body['op'] ?? ''));
             respond(['ok' => true] + auction_state($auctionId, $access));
+
+        case 'pool':
+            // The player list: any auction link, or the read-only flyer key when the organiser shared the list.
+            $key = (string) ($_SERVER['HTTP_X_AUCTION_KEY'] ?? '');
+            if (strlen($key) === 24) {
+                if (!is_flyer_key($auctionId, $key)) {
+                    $gone = !db_value('SELECT 1 FROM ca_auctions WHERE id = ?', [$auctionId]);
+                    respond(['ok' => false, 'gone' => $gone, 'error' => $gone ? 'This auction no longer exists.' : 'This player list link is not valid.'], $gone ? 404 : 403);
+                }
+                $access = ['role' => 'flyer', 'captain_id' => null];
+            } else {
+                $access = require_access($auctionId);
+            }
+            auction_tick($auctionId);
+            respond(['ok' => true, 'pool' => player_pool($auctionId, $access)]);
 
         case 'history':
             $access = require_access($auctionId);

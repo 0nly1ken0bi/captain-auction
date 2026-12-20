@@ -77,6 +77,11 @@ page_start('Set up', 'setup');
         <span>Player name column</span>
         <select class="select" id="name-col"></select>
       </label>
+      <label class="field">
+        <span>Game ID column</span>
+        <select class="select" id="id-col"></select>
+        <small class="tiny muted">The only detail on the public player list flyer and on other captains' player lists. A captain sees everything else only for the players they draft.</small>
+      </label>
       <div>
         <p class="label mb-2">Shown on the player card</p>
         <div class="col-list" id="col-list"></div>
@@ -197,6 +202,20 @@ page_start('Set up', 'setup');
             <div class="opt-body" hidden>
               <label class="field"><span>Column with the sub answers</span><select class="select" id="sub-col"></select></label>
               <p class="opt-note" id="sub-note"></p>
+            </div>
+          </div>
+
+          <!-- Player list for captains -->
+          <div class="opt-card" data-opt="pool">
+            <label class="opt-top">
+              <svg class="glyph" viewBox="0 0 64 40" aria-hidden="true"><rect x="4" y="4" width="34" height="32" rx="3"/><circle cx="11" cy="12" r="2"/><path d="M16 12h16"/><circle cx="11" cy="20" r="2"/><path d="M16 20h16"/><circle cx="11" cy="28" r="2"/><path d="M16 28h10"/><path class="hl" d="M42 20c3-5 7-7.5 10-7.5s7 2.5 10 7.5c-3 5-7 7.5-10 7.5s-7-2.5-10-7.5z"/><circle class="hl" cx="52" cy="20" r="3"/></svg>
+              <span class="opt-text"><b>Player list for captains</b><span>Captains can browse every player before and during the auction, so they can plan who to save tokens for.</span></span>
+              <span class="switch"><input type="checkbox" data-opt-toggle="pool" aria-label="Player list for captains"><i></i></span>
+            </label>
+            <div class="opt-body" hidden>
+              <p class="opt-note">Before the start, each captain's link shows the full list (name and game ID) so they can <b>star</b> the players they want. Once bidding starts, their <b>Players</b> drawer lists just their starred players, which they can pin open beside the auction. A star also shows on the stage when one of their picks comes up. Players are listed A to Z, so the random order stays a surprise.</p>
+              <p class="opt-note">A captain sees the other columns you picked in step 2 only for the players they draft. Stars are private to each captain.</p>
+              <p class="opt-note">You also get a <b>flyer link</b> on the Links step to post anywhere. Anyone with it can see each player's name, game ID and team, but can't bid or see captain links.</p>
             </div>
           </div>
 

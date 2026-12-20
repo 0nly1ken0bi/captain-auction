@@ -26,6 +26,7 @@ const CA_SETTING_LIMITS = [
     'overdraft_max'        => [0, 20],
     'sub_column'           => [-1, 29],
     'allow_reject'         => [0, 1],
+    'player_list'          => [0, 1],
 ];
 
 const CA_DEFAULT_SETTINGS = [
@@ -45,6 +46,8 @@ const CA_DEFAULT_SETTINGS = [
     'sub_column'           => -1,
     // Lets the organiser reject the top live bid. Off unless chosen during setup.
     'allow_reject'         => 0,
+    // Lets captains browse the whole player pool (room drawer + a shareable flyer link). Off unless chosen during setup.
+    'player_list'          => 0,
 ];
 
 const CA_PENALTY_LENGTH = 200;
@@ -118,11 +121,34 @@ function auction_settings(array $auction): array
 function auction_columns(array $auction): array
 {
     $columns = json_decode((string) $auction['columns_json'], true) ?: [];
+    $labels = array_values($columns['labels'] ?? []);
+    $nameIndex = (int) ($columns['name_index'] ?? 0);
+    // Older auctions saved before the game ID picker existed fall back to a guess from the labels.
+    $idIndex = array_key_exists('id_index', $columns) ? (int) $columns['id_index'] : guess_id_column($labels, $nameIndex);
+    if ($idIndex >= count($labels) || $idIndex === $nameIndex) {
+        $idIndex = -1;
+    }
     return [
-        'labels'     => array_values($columns['labels'] ?? []),
-        'name_index' => (int) ($columns['name_index'] ?? 0),
+        'labels'     => $labels,
+        'name_index' => $nameIndex,
         'visible'    => array_values(array_map('intval', $columns['visible'] ?? [])),
+        'id_index'   => $idIndex,
     ];
+}
+
+/**
+ * The column most likely to hold a player's in-game ID ("ING Player ID", "Game ID", "UID"), or -1.
+ * Contact details (Discord, email, phone) never count. setup.js uses the same rule for its default.
+ */
+function guess_id_column(array $labels, int $nameIndex): int
+{
+    foreach ($labels as $index => $label) {
+        $label = (string) $label;
+        if ($index !== $nameIndex && preg_match('/\bid\b|\buid\b/i', $label) && !preg_match('/discord|e-?mail|phone|captain/i', $label)) {
+            return (int) $index;
+        }
+    }
+    return -1;
 }
 
 // ---------------------------------------------------------------- access
@@ -227,6 +253,7 @@ function get_setup(string $auctionId): array
         'columns'  => auction_columns($auction),
         'players'  => $players,
         'captains' => $captains,
+        'flyer'    => auction_settings($auction)['player_list'] ? flyer_key($auctionId) : null,
     ];
 }
 
@@ -265,6 +292,14 @@ function save_setup(string $auctionId, array $input): array
             if ($index >= 0 && $index < count($labels) && $index !== $nameIndex && !in_array($index, $visible, true)) {
                 $visible[] = $index;
             }
+        }
+
+        // The one detail everyone may see besides the name (flyer, other captains). -1 = none.
+        $idIndex = array_key_exists('id_index', is_array($input['columns'] ?? null) ? $input['columns'] : [])
+            ? (int) $input['columns']['id_index']
+            : guess_id_column($labels, $nameIndex);
+        if ($idIndex < -1 || $idIndex >= count($labels) || $idIndex === $nameIndex) {
+            $idIndex = -1;
         }
 
         if ($settings['sub_column'] >= count($labels) || $settings['sub_column'] === $nameIndex) {
@@ -346,7 +381,7 @@ function save_setup(string $auctionId, array $input): array
 
         db_exec(
             'UPDATE ca_auctions SET title = ?, mode = ?, settings = ?, columns_json = ? WHERE id = ?',
-            [$title, $mode, json_encode($settings), json_encode(['labels' => $labels, 'name_index' => $nameIndex, 'visible' => $visible], JSON_UNESCAPED_UNICODE), $auctionId]
+            [$title, $mode, json_encode($settings), json_encode(['labels' => $labels, 'name_index' => $nameIndex, 'visible' => $visible, 'id_index' => $idIndex], JSON_UNESCAPED_UNICODE), $auctionId]
         );
         bump_version($auctionId);
     });
@@ -1123,12 +1158,136 @@ function auction_state(string $auctionId, array $access, int $sinceVersion = 0):
             'started_at'          => $auction['started_at'] === null ? null : (int) $auction['started_at'],
             'finished_at'         => $auction['finished_at'] === null ? null : (int) $auction['finished_at'],
             'settings'            => $settings,
+            'flyer'               => $settings['player_list'] ? flyer_key($auctionId) : null,
         ],
         'captains' => $captains,
         'counts'   => $counts,
         'lot'      => $lotState,
         'feed'     => $feed,
     ];
+}
+
+// ---------------------------------------------------------------- player list (opt-in)
+
+/**
+ * Read-only key for the shareable player-list flyer. Derived from the auction id with a server secret,
+ * so it needs no storage, never matches a captain key (24 vs 32 characters) and only ever opens the list.
+ */
+function flyer_key(string $auctionId): string
+{
+    return substr(hash_hmac('sha256', 'ca-flyer|' . $auctionId, 'ca-flyer|' . (string) config('db.pass', '') . '|' . (string) config('db.name', '')), 0, 24);
+}
+
+function is_flyer_key(string $auctionId, string $key): bool
+{
+    return (bool) preg_match('/^[a-f0-9]{24}$/', $key) && hash_equals(flyer_key($auctionId), $key);
+}
+
+/**
+ * Every player and where they stand now. Waiting players come sorted by name, never in queue order,
+ * so the list cannot give away who comes up next. Details: the organiser and the captain who drafted a
+ * player get every visible column; everyone else (other captains, the public flyer) gets only the game
+ * ID column. $access role: 'organiser', 'captain' or 'flyer'. Only the organiser sees it while the option is off.
+ */
+function player_pool(string $auctionId, array $access): array
+{
+    $auction = db_one('SELECT * FROM ca_auctions WHERE id = ?', [$auctionId]);
+    if (!$auction) {
+        throw new AuctionError('This auction does not exist.');
+    }
+    $settings = auction_settings($auction);
+    if (!$settings['player_list'] && $access['role'] !== 'organiser') {
+        throw new AuctionError('The organiser has not shared the player list for this auction.');
+    }
+    $columns = auction_columns($auction);
+
+    $captains = array_map(fn ($row) => [
+        'id'    => (int) $row['id'],
+        'name'  => $row['name'],
+        'team'  => $row['team_name'],
+        'color' => $row['color'],
+    ], db_all('SELECT id, name, team_name, color FROM ca_captains WHERE auction_id = ? ORDER BY sort_order, id', [$auctionId]));
+
+    $lot = $auction['status'] === 'setup' ? null : current_lot($auction);
+    $upId = $lot && $lot['status'] === 'open' ? (int) $lot['player_id'] : null;
+
+    $players = [];
+    foreach (db_all('SELECT id, name, data_json, status, captain_id, price FROM ca_players WHERE auction_id = ?', [$auctionId]) as $row) {
+        $status = match ($row['status']) {
+            'sold'      => 'sold',
+            'free'      => 'free',
+            'setaside'  => 'subs',
+            'undrafted' => 'undrafted',
+            default     => 'waiting',
+        };
+        if ((int) $row['id'] === $upId) {
+            $status = 'up';
+        }
+        $drafted = $status === 'sold' || $status === 'free';
+        $cells = json_decode($row['data_json'], true) ?: [];
+        // Full details (Discord etc.) only for the organiser and the captain who drafted this player.
+        // Everyone else, the public flyer included, gets the name and the game ID column only.
+        $full = $access['role'] === 'organiser'
+            || ($access['role'] === 'captain' && $drafted && $row['captain_id'] !== null && (int) $row['captain_id'] === (int) ($access['captain_id'] ?? 0));
+        $gameId = $columns['id_index'] >= 0 ? trim((string) ($cells[$columns['id_index']] ?? '')) : '';
+        $players[] = [
+            'name'    => $row['name'],
+            'fields'  => $full ? player_fields($columns, $cells) : ($gameId !== '' ? [[$columns['labels'][$columns['id_index']] ?? 'ID', $gameId]] : []),
+            'full'    => $full,
+            'status'  => $status,
+            'captain' => $drafted && $row['captain_id'] !== null ? (int) $row['captain_id'] : null,
+            'price'   => $status === 'sold' && $row['price'] !== null ? (int) $row['price'] : null,
+        ];
+    }
+    usort($players, fn ($a, $b) => strnatcasecmp($a['name'], $b['name']));
+
+    return [
+        'title'    => $auction['title'],
+        'status'   => $auction['status'],
+        'mode'     => $auction['mode'],
+        'team_size' => $settings['team_size'],
+        'shared'   => (bool) $settings['player_list'],
+        'id_label' => $columns['id_index'] >= 0 ? ($columns['labels'][$columns['id_index']] ?? '') : '',
+        'captains' => $captains,
+        'players'  => $players,
+        'flyer'    => $settings['player_list'] && $access['role'] !== 'flyer' ? flyer_key($auctionId) : null,
+        // The viewing captain's own stars; nobody else's are ever sent.
+        'starred'  => $access['role'] === 'captain' ? captain_stars($auctionId, (int) $access['captain_id']) : null,
+    ];
+}
+
+function captain_stars(string $auctionId, int $captainId): array
+{
+    $raw = db_value('SELECT stars_json FROM ca_captains WHERE id = ? AND auction_id = ?', [$captainId, $auctionId]);
+    $names = json_decode((string) $raw, true);
+    return is_array($names) ? array_values(array_filter($names, 'is_string')) : [];
+}
+
+/**
+ * Saves the players a captain starred on their player list. Starring happens before the start, but the
+ * list stays editable until the auction finishes. Only names of players in this auction are kept.
+ */
+function set_captain_stars(string $auctionId, int $captainId, array $names): array
+{
+    $auction = db_one('SELECT * FROM ca_auctions WHERE id = ?', [$auctionId]);
+    if (!$auction) {
+        throw new AuctionError('This auction does not exist.');
+    }
+    if (!auction_settings($auction)['player_list']) {
+        throw new AuctionError('The organiser has not shared the player list for this auction.');
+    }
+    if ($auction['status'] === 'finished') {
+        throw new AuctionError('The auction has finished.');
+    }
+    $known = array_flip(array_column(db_all('SELECT name FROM ca_players WHERE auction_id = ?', [$auctionId]), 'name'));
+    $keep = [];
+    foreach ($names as $name) {
+        if (is_string($name) && isset($known[$name]) && !in_array($name, $keep, true)) {
+            $keep[] = $name;
+        }
+    }
+    db_exec('UPDATE ca_captains SET stars_json = ? WHERE id = ? AND auction_id = ?', [json_encode($keep, JSON_UNESCAPED_UNICODE), $captainId, $auctionId]);
+    return $keep;
 }
 
 /** Everything recorded about an auction, for the results page and the CSV/JSON downloads. */

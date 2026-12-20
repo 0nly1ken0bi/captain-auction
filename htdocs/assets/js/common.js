@@ -61,6 +61,7 @@
     pause: 'M6 4h4v16H6zm8 0h4v16h-4z',
     download: 'M11 3h2v9.2l3.6-3.6L18 10l-6 6-6-6 1.4-1.4L11 12.2zM4 18h16v2H4z',
     plus: 'M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z',
+    list: 'M3 5h3v3H3zm5 .5h13v2H8zM3 10.5h3v3H3zm5 .5h13v2H8zM3 16h3v3H3zm5 .5h13v2H8z',
     open: 'M14 3h7v7h-2V6.4l-8.3 8.3-1.4-1.4L17.6 5H14zM5 5h6v2H5v12h12v-6h2v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z'
   };
 

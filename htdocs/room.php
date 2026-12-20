@@ -36,6 +36,24 @@ page_start('Auction', 'room');
     <div class="room mt-3" id="room-live">
       <div class="room-main">
         <section class="stage" id="stage" aria-live="polite"></section>
+        <!-- Before the start: the captain's own player list, where they star who they want (shared list only) -->
+        <section class="card card-tight stack" id="pick-card" hidden>
+          <div class="card-head">
+            <div class="grow">
+              <h2 class="section-title">Pick the players you want</h2>
+              <p class="muted small">Star the players you want to keep an eye on. Once the auction starts, your <b>Players</b> list shows only them. Only you can see your stars, and you can change them until the start.</p>
+            </div>
+            <span class="pill pill-accent" id="pick-count"></span>
+          </div>
+          <div class="pick-tools">
+            <input class="input" type="search" id="pick-search" placeholder="Search players..." aria-label="Search players" autocomplete="off">
+            <div class="seg" id="pick-filter" role="group" aria-label="Show">
+              <button type="button" data-filter="all" aria-pressed="true">All</button>
+              <button type="button" data-filter="starred" aria-pressed="false">★ Starred</button>
+            </div>
+          </div>
+          <div class="flyer-grid pick-grid" id="pick-list" aria-live="polite"></div>
+        </section>
         <section class="card card-tight" id="bid-card" hidden></section>
         <section class="card card-tight" id="feed-card">
           <div class="card-head"><h2 class="section-title">Activity</h2><span class="tiny muted" id="feed-count"></span></div>
@@ -60,5 +78,36 @@ page_start('Auction', 'room');
   </div>
 </main>
 <div class="sold-overlay" id="sold-overlay" hidden></div>
+
+<!-- Player list drawer (only when the organiser shared the list) -->
+<div class="drawer-scrim" id="pool-scrim" hidden></div>
+<aside class="drawer" id="pool-drawer" role="dialog" aria-modal="true" aria-labelledby="pool-title" aria-hidden="true" inert>
+  <header class="drawer-head">
+    <div class="grow">
+      <p class="eyebrow" id="pool-eyebrow">Player pool</p>
+      <h2 class="drawer-title" id="pool-title">Players</h2>
+      <p class="tiny muted" id="pool-counts"></p>
+    </div>
+    <button type="button" class="icon-btn" id="pool-pin" aria-pressed="false" aria-label="Pin the player list open" title="Pin open: the list stays beside the auction while you bid">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M15 3l6 6-2 1-3.5 3.5.5 4.5-1.5 1.5-4-4L5 21l-1.5-1.5 5.5-5.5-4-4L6.5 8.5 11 9l3.5-3.5z" fill="currentColor"/></svg>
+    </button>
+    <button type="button" class="icon-btn" id="pool-close" aria-label="Close the player list">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6.4 5L12 10.6 17.6 5 19 6.4 13.4 12 19 17.6 17.6 19 12 13.4 6.4 19 5 17.6 10.6 12 5 6.4z" fill="currentColor"/></svg>
+    </button>
+  </header>
+  <div class="drawer-tools">
+    <input class="input" type="search" id="pool-search" placeholder="Search players..." aria-label="Search players" autocomplete="off">
+    <div class="seg seg-full" id="pool-filter" role="group" aria-label="Show">
+      <button type="button" data-filter="available" aria-pressed="true">Available</button>
+      <button type="button" data-filter="drafted" aria-pressed="false">Drafted</button>
+      <button type="button" data-filter="all" aria-pressed="false">All</button>
+    </div>
+  </div>
+  <div class="drawer-body" id="pool-list" aria-live="polite"></div>
+  <footer class="drawer-foot" id="pool-foot" hidden>
+    <a class="btn btn-sm" id="pool-flyer-open" target="_blank" rel="noopener">Open flyer</a>
+    <button type="button" class="btn btn-sm" id="pool-flyer-copy">Copy flyer link</button>
+  </footer>
+</aside>
 <?php
-page_end(['room.js']);
+page_end(['pool.js', 'room.js']);
