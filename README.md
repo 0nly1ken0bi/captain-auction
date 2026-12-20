@@ -48,11 +48,29 @@ DB_NAME=auction_test php tests/engine_test.php
 
 This runs the auction engine against a real database (bidding rules, timers, rounds, sealed bids, undo and the final hand-out). The settings are `DB_HOST`, `DB_NAME`, `DB_USER` and `DB_PASS`.
 
-## Deploying
+## Run your own copy
 
-`.github/workflows/deploy.yml` runs the tests and then uploads `htdocs/` over FTP. The production `config.php` is generated on the runner from repository secrets and uploaded straight to the server. It is never committed.
+You don't need anyone's permission or any of the original site's settings. Pick one:
 
-Repository secrets: `FTP_HOST`, `FTP_USER`, `FTP_PASS`, `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS`, `BASE_URL`.
+**A. Upload by hand.** Any host with PHP and MySQL works.
+
+1. Create an empty database on your host.
+2. Copy `htdocs/app/config.example.php` to `htdocs/app/config.php` and fill in your database details and your site's address (`base_url`).
+3. Upload the contents of `htdocs/` to your site's web folder.
+4. Open the site. The tables are created on the first visit.
+
+**B. Deploy automatically from GitHub on every push.**
+
+1. Fork this repository. A fork doesn't receive anyone else's secrets, and until you finish step 3 its Actions only run the tests.
+2. In your fork, go to Settings > Secrets and variables > Actions and add these **secrets**:
+   - `FTP_HOST`, `FTP_USER`, `FTP_PASS`: your host's FTP login. The upload uses encrypted FTP (explicit TLS).
+   - `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS`: your database.
+   - `BASE_URL`: your site's address, e.g. `https://auction.example.com`.
+   - Optional, for instant updates in the auction room: `PUSHER_APP_ID`, `PUSHER_KEY`, `PUSHER_SECRET`, `PUSHER_CLUSTER` from a free [Pusher Channels](https://pusher.com/channels) app. Set all four or none. Without them the room checks for updates every couple of seconds instead.
+3. On the **Variables** tab, add `DEPLOY_HOST` with just your site's domain, e.g. `auction.example.com`. The deploy only runs when this is set, and it refuses to upload anywhere except `/<DEPLOY_HOST>/htdocs` on the FTP server, and only when `BASE_URL` points at the same domain. If your host uses a different folder layout, change `REMOTE_DIR` in `.github/workflows/deploy.yml`.
+4. Push to `master` (or run the workflow from the Actions tab).
+
+`.github/workflows/deploy.yml` runs the tests and then uploads `htdocs/`. The production `config.php` is generated on the runner from your secrets and uploaded straight to the server. It is never committed.
 
 `deploy/check_no_secrets.sh` runs in CI and as a pre-commit hook. It refuses any commit that contains config files, env files, keys or hardcoded credentials. To install the hook in a fresh clone:
 
@@ -69,7 +87,7 @@ Links are the only access control, so share captain links privately. Captains on
 - **Upload warning**: the setup page reminds organisers to upload only what the draft needs. It flags columns that look like emails, phone numbers, real names or ages, and offers to remove them before anything is saved.
 - The site has a privacy page (`privacy.php`) and a short terms page (`terms.php`). Both are linked in the footer.
 
-The footer also shows the deployed commit (short hash, linking to it on GitHub), stamped into `htdocs/app/build.json` at deploy time. Running locally, it shows "local".
+The top bar also shows the deployed commit (short hash, linking to it in the repository it was deployed from), stamped into `htdocs/app/build.json` at deploy time. Running locally, it shows "local".
 
 ## License
 

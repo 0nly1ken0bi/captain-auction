@@ -41,8 +41,11 @@ jobs:
       - name: Engine tests
         run: php tests/engine_test.php
 
+  # Runs only where the repository variable DEPLOY_HOST is set (Settings > Secrets and variables >
+  # Actions > Variables), e.g. auction.example.com. Copies of this repo without it just run the tests.
   deploy:
     needs: test
+    if: vars.DEPLOY_HOST != ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -58,10 +61,10 @@ jobs:
             touch -d "@$(git log -1 --format=%ct -- "$f")" "$f"
           done
 
-      # The footer shows which build is live: the Actions run number plus the short commit.
+      # The top bar shows which build is live (short commit, linking to it in the repo it was deployed from).
       - name: Stamp the build number
         run: |
-          printf '{"run":%s,"sha":"%s","at":"%s"}\n' "${{ github.run_number }}" "${GITHUB_SHA::7}" "$(date -u +%Y-%m-%d)" > htdocs/app/build.json
+          printf '{"run":%s,"sha":"%s","at":"%s","repo":"%s"}\n' "${{ github.run_number }}" "${GITHUB_SHA::7}" "$(date -u +%Y-%m-%d)" "$GITHUB_REPOSITORY" > htdocs/app/build.json
           cat htdocs/app/build.json
 
       - name: Write production config.php from secrets
@@ -86,8 +89,9 @@ jobs:
           FTP_USER: ${{ secrets.FTP_USER }}
           FTP_PASS: ${{ secrets.FTP_PASS }}
           BASE_URL: ${{ secrets.BASE_URL }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
         # The host serves each domain from /<domain>/htdocs, NOT the account's top-level /htdocs.
-        # The target folder is pinned to this site's domain: the FTP account also hosts other sites, so a
+        # The target folder is pinned to DEPLOY_HOST: the FTP account may also host other sites, so a
         # wrong BASE_URL must never be able to point the upload at another site's folder.
         # The folder must already exist (the host creates it with the domain); the upload refuses to create one.
         # No --delete: it would wipe files the host places there and the app's storage files.
@@ -96,7 +100,11 @@ jobs:
         # Encrypted FTP (explicit TLS) is forced, so the login and config.php never cross the network in plain text.
         run: |
           sudo apt-get install -y lftp > /dev/null
-          EXPECTED_HOST="auction.gamer.free"
+          EXPECTED_HOST="$DEPLOY_HOST"
+          if [[ ! "$EXPECTED_HOST" =~ ^[A-Za-z0-9.-]+$ ]]; then
+            echo "Refusing to deploy: DEPLOY_HOST must be a plain domain name like auction.example.com."
+            exit 1
+          fi
           SITE_HOST="${BASE_URL#*://}"; SITE_HOST="${SITE_HOST%%/*}"; SITE_HOST="${SITE_HOST%%:*}"
           if [ "$SITE_HOST" != "$EXPECTED_HOST" ]; then
             echo "Refusing to deploy: BASE_URL host is '$SITE_HOST', expected '$EXPECTED_HOST'."
@@ -153,6 +161,7 @@ jobs:
           FTP_PASS: ${{ secrets.FTP_PASS }}
           BASE_URL: ${{ secrets.BASE_URL }}
           BEFORE: ${{ github.event.before }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
         run: |
-          export REMOTE_DIR="/auction.gamer.free/htdocs"
+          export REMOTE_DIR="/$DEPLOY_HOST/htdocs"
           bash deploy/check_upload.sh "$BEFORE"

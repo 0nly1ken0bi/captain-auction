@@ -16,15 +16,35 @@ function asset(string $path): string
     return $path . '?v=' . (is_file($file) ? filemtime($file) : '1');
 }
 
-/** Public repository: source, build history and the place to ask for help or removal. */
-const CA_REPO_URL = 'https://github.com/0nly1ken0bi/captain-auction';
+/** The build.json the deploy workflow stamps into app/. Local copies have none. */
+function build_file(): ?array
+{
+    static $data = false;
+    if ($data === false) {
+        $file = __DIR__ . '/build.json';
+        $read = is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
+        $data = is_array($read) ? $read : null;
+    }
+    return $data;
+}
 
-/** The deployed build, stamped by the deploy workflow into app/build.json. Local copies have none. */
+/**
+ * Public repository: source, build history and the place to ask for help or removal.
+ * A deployed copy links to the repo it was deployed from (stamped as owner/name in build.json),
+ * so someone running their own copy links to their own repo. Local copies link to the original.
+ */
+define('CA_REPO_URL', (function (): string {
+    $repo = (string) (build_file()['repo'] ?? '');
+    return preg_match('#^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$#', $repo)
+        ? 'https://github.com/' . $repo
+        : 'https://github.com/0nly1ken0bi/captain-auction';
+})());
+
+/** The deployed build. Local copies have none. */
 function build_info(): ?array
 {
-    $file = __DIR__ . '/build.json';
-    $data = is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
-    if (!is_array($data) || !isset($data['run'])) {
+    $data = build_file();
+    if ($data === null || !isset($data['run'])) {
         return null;
     }
     return [
