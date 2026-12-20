@@ -76,20 +76,22 @@ function page_start(string $title, string $pageName, ?array $counts = null): voi
   </a>
   <?php if ($counts !== null): ?>
   <span class="nav-stats">
-    <span class="nav-stat nav-stat-live" title="Auctions running right now"><span class="nav-stat-dot" aria-hidden="true"></span><span>Live</span><b><?= e(format_count($counts['live'])) ?></b></span>
-    <span class="nav-stat nav-stat-total" title="Auctions run on Captain Auction"><span>Total</span><b><?= e(format_count($counts['run'])) ?></b></span>
+    <?php if ($counts['live'] > 0): ?>
+    <span class="nav-stat nav-stat-live" title="Auctions running right now"><span class="nav-stat-dot" aria-hidden="true"></span><b><?= e(format_count($counts['live'])) ?></b><span>live</span></span>
+    <span class="nav-stats-sep" aria-hidden="true"></span>
+    <?php endif; ?>
+    <span class="nav-stat nav-stat-total" title="Auctions run on Captain Auction"><b><?= e(format_count($counts['run'])) ?></b><span>total</span></span>
   </span>
   <?php endif; ?>
   </div>
   <nav class="topnav">
-    <span class="nav-links">
-      <?php $build = build_info(); if ($build): ?>
-      <a class="nav-build" href="<?= e(CA_REPO_URL . '/commit/' . $build['sha']) ?>" target="_blank" rel="noopener" title="<?= e('Deployed ' . $build['at']) ?>"><?= e($build['sha']) ?></a>
-      <?php else: ?>
-      <span class="nav-build">local</span>
-      <?php endif; ?>
-      <a href="history.php">Past auctions</a>
-    </span>
+    <?php $build = build_info(); if ($build): ?>
+    <a class="nav-build" href="<?= e(CA_REPO_URL . '/commit/' . $build['sha']) ?>" target="_blank" rel="noopener" title="<?= e('Deployed ' . $build['at']) ?>"><?= e($build['sha']) ?></a>
+    <?php else: ?>
+    <span class="nav-build">local</span>
+    <?php endif; ?>
+    <span class="nav-sep" aria-hidden="true"></span>
+    <a class="nav-link" href="history.php">Past auctions</a>
     <button type="button" class="icon-btn" id="theme-toggle" aria-label="Switch light or dark theme" title="Switch theme">
       <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></g></svg>
       <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="currentColor"/></svg>

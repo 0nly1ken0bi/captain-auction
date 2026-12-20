@@ -947,20 +947,33 @@ body.drawer-pinned { padding-right: var(--pin-w); }
 .idle-note[hidden] { display: none; }
 
 /* Top bar text: build hash, Past auctions, and (home page) Live / Total counts.
-   One size, one line height, and each text group lines up on a shared baseline. */
-.nav-links, .nav-stats, .nav-stat { display: inline-flex; align-items: baseline; white-space: nowrap; }
-.nav-links { gap: var(--sp-3); }
-.topnav .nav-links a, .topnav .nav-build, .nav-stat { font-size: 0.875rem; line-height: 1; }
-.topnav .nav-build { font-weight: 500; font-variant-numeric: tabular-nums; color: var(--ink-3); }
-.topnav a.nav-build:hover { color: var(--ink-2); }
-.topbar-left { display: flex; align-items: center; gap: var(--sp-4); min-width: 0; }
-.nav-stats { gap: var(--sp-4); padding-left: var(--sp-4); border-left: 1px solid var(--line); height: 20px; align-items: center; }
-.nav-stat { gap: .35rem; color: var(--ink-2); font-weight: 600; }
+   One size, one line height, and each text group lines up on a shared baseline.
+   Both sides use the same rhythm: 16px gaps and a 20px divider (logo | Live Total ... hash | Past auctions theme). */
+.nav-stats, .nav-stat { display: inline-flex; align-items: baseline; white-space: nowrap; }
+.topbar-left, .topbar .topnav { display: flex; align-items: center; gap: var(--sp-4); min-width: 0; }
+.topnav .nav-link, .topnav .nav-build, .nav-stat { font-size: 0.875rem; line-height: 1; white-space: nowrap; }
+/* Build hash: a faded tint of the brand cyan. */
+.topnav .nav-build {
+  font-weight: 500; font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, var(--accent-2) 45%, transparent);
+}
+.topnav a.nav-build:hover { color: var(--accent-2); text-decoration: none; }
+.nav-sep { width: 1px; height: 20px; background: var(--line); }
+/* Live and total counts: one pill, number first, then a quiet word. */
+.nav-stats {
+  height: 30px; padding: 0 14px; gap: 12px; align-items: center;
+  border: 1px solid var(--line); border-radius: var(--r-full); background: var(--surface);
+}
+.nav-stats-sep { width: 1px; height: 14px; background: var(--line-strong); }
+.nav-stat { gap: .35rem; }
 .nav-stat b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.nav-stat span:not(.nav-stat-dot) { color: var(--ink-3); font-weight: 500; }
 .nav-stat-live b { color: var(--accent-2); }
 .nav-stat-total b { color: color-mix(in srgb, var(--accent) 70%, var(--ink)); }
+/* The dot sits on the baseline, then rises to the middle of the digit beside it (digit height ~0.7em). */
 .nav-stat-dot {
-  align-self: center; width: 6px; height: 6px; border-radius: 50%; background: var(--accent-2);
+  align-self: baseline; transform: translateY(calc(3px - 0.35em)); margin-right: 2px;
+  width: 6px; height: 6px; border-radius: 50%; background: var(--accent-2);
   animation: nav-stat-pulse 1.8s ease-in-out infinite;
 }
 @keyframes nav-stat-pulse { 50% { opacity: .35; } }
@@ -968,7 +981,7 @@ body.drawer-pinned { padding-right: var(--pin-w); }
 @media (max-width: 520px) {
   .page-home .brand-name { display: none; }
   .page-home .topnav { gap: var(--sp-2); }
-  .topnav .nav-build { display: none; }
+  .topnav .nav-build, .nav-sep { display: none; }
   .topbar-left { gap: var(--sp-3); }
-  .nav-stats { gap: var(--sp-3); padding-left: var(--sp-3); }
+  .nav-stats { gap: 10px; padding: 0 12px; }
 }
