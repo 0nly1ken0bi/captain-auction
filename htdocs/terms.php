@@ -5,7 +5,7 @@ page_start('Terms', 'legal');
 ?>
 <main class="wrap wrap-narrow">
   <article class="card legal">
-    <p class="eyebrow">Last updated 19 December 2026</p>
+    <p class="eyebrow">Last updated 20 December 2026</p>
     <h1 class="page-title">Terms</h1>
     <p>By using Captain Auction you agree to these terms. They are short on purpose.</p>
 
@@ -21,6 +21,9 @@ page_start('Terms', 'legal');
       <li>No hateful, illegal or harassing content in auction, team, captain or player names.</li>
       <li>Keep your links private. Anyone with a link can act as its owner.</li>
     </ul>
+
+    <h2>No spectators</h2>
+    <p>An auction room is only for its organiser and captains. Don't share an organiser or captain link with anyone else or open someone else's room to watch it: anyone holding a link sees the bidding as it happens and can bid or act for that captain or organiser. The player list link the organiser can share is separate and is fine to pass around.</p>
 
     <h2>Deletion</h2>
     <p>Auctions are deleted automatically as described on the <a href="privacy.php">privacy page</a>. Auctions that break these terms may be removed earlier.</p>
