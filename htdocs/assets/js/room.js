@@ -345,7 +345,7 @@
       list.appendChild(el('p.tiny.muted.center.pool-hint', 'Listed A to Z. The order players come up in stays random.'));
     }
     if (mine && view.players.length) {
-      list.appendChild(el('p.tiny.muted.center.pool-hint', 'You see each player\'s name and game ID. Full details, like Discord, unlock for the players you draft.'));
+      list.appendChild(el('p.tiny.muted.center.pool-hint', 'Tap a player for their details. Discord and other contact details unlock for the players you draft.'));
     }
     var url = CA.Pool.flyerUrl(params.id, pool.flyer);
     $('#pool-foot').hidden = !url;

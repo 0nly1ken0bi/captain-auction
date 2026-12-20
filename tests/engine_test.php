@@ -360,6 +360,7 @@ check(get_setup($id)['flyer'] === null, 'no flyer key while the list is off');
 check(state($id)['auction']['flyer'] === null, 'room state has no flyer key while the list is off');
 expect_error(fn () => player_pool($id, $asAlpha), 'not shared', 'captain refused while the list is off');
 expect_error(fn () => set_captain_stars($id, $alphaId, ['Player 1']), 'not shared', 'no stars while the list is off');
+expect_error(fn () => player_pool($id, ['role' => 'flyer']), 'not shared', 'flyer link refused while the list is off');
 check(count(player_pool($id, organiser())['players']) === 10, 'organiser can always see the list');
 
 // Switched on: names A to Z, only the columns captains see, no ids or queue positions.
@@ -394,21 +395,31 @@ $labelsSeen = function (array $pool): array {
 $orgLabels = $labelsSeen(player_pool($id, organiser()));
 check(!isset($orgLabels['Timestamp']), 'hidden column never sent');
 check(isset($orgLabels['Rank']) && isset($orgLabels['Notes']), 'organiser sees every visible column');
-check(!array_filter($pool['players'], fn ($p) => $p['fields'] || $p['full']), 'with no game ID column, captains see names only');
+check(!array_filter($pool['players'], fn ($p) => $p['full']), 'captains do not get full details before drafting');
+check($labelsSeen($pool) === ['Rank' => true, 'Notes' => true], 'captains see the same columns as the player card in the auction');
 check(!isset($pool['labels']), 'column names are not listed for captains');
 
 // Game ID column: guessed from the labels, contact columns never count.
 check(guess_id_column(['Name', 'Discord ID', 'ING Player ID'], 0) === 2, 'game ID guess skips Discord ID');
 check(guess_id_column(['Name', 'Email', 'Rank'], 0) === -1, 'no game ID column guessed when none fits');
 check(guess_id_column(['UID', 'Name'], 1) === 0, 'UID counts as a game ID');
-// Pretend Rank is the game ID column: other captains and the flyer get only that one detail.
+// Pretend Notes is the game ID column: captains get it first, the flyer gets only that one detail.
 $cols = json_decode((string) db_value('SELECT columns_json FROM ca_auctions WHERE id = ?', [$id]), true);
+$cols['id_index'] = 3;
+db_exec('UPDATE ca_auctions SET columns_json = ? WHERE id = ?', [json_encode($cols), $id]);
+$pool = player_pool($id, $asAlpha);
+check(array_column($pool['players'][0]['fields'], 0) === ['Notes', 'Rank'], 'captains get the game ID first, then the other card columns');
+check($labelsSeen(player_pool($id, ['role' => 'flyer', 'captain_id' => null])) === ['Notes' => true], 'flyer shows only the game ID');
+check($pool['id_label'] === 'Notes', 'game ID label sent');
+// A Discord column is shown to the organiser but never in a captain's list.
+$discordCols = $cols;
+$discordCols['labels'][2] = 'Discord Username';
+db_exec('UPDATE ca_auctions SET columns_json = ? WHERE id = ?', [json_encode($discordCols), $id]);
+check($labelsSeen(player_pool($id, $asAlpha)) === ['Notes' => true], 'captains never get the Discord column in the list');
+check(isset($labelsSeen(player_pool($id, organiser()))['Discord Username']), 'organiser still sees the Discord column');
 $cols['id_index'] = 2;
 db_exec('UPDATE ca_auctions SET columns_json = ? WHERE id = ?', [json_encode($cols), $id]);
 $pool = player_pool($id, $asAlpha);
-check($labelsSeen($pool) === ['Rank' => true], 'captains see only the game ID before drafting');
-check($labelsSeen(player_pool($id, ['role' => 'flyer', 'captain_id' => null])) === ['Rank' => true], 'flyer shows only the game ID');
-check($pool['id_label'] === 'Rank', 'game ID label sent');
 
 // Stars: picked by each captain before the start, saved on the server, only ever sent back to that captain.
 check($pool['starred'] === [], 'a captain starts with no stars');
@@ -440,7 +451,7 @@ check($sold['status'] === 'sold' && $sold['captain'] === $alphaId && $sold['pric
 check($sold['full'] && isset($labelsSeen(['players' => [$sold]])['Notes']), 'drafting captain unlocks every detail of their pick');
 $asBeta = ['role' => 'captain', 'captain_id' => (int) $setup['captains'][1]['id']];
 $soldForBeta = array_values(array_filter(player_pool($id, $asBeta)['players'], fn ($p) => $p['name'] === $upName))[0];
-check(!$soldForBeta['full'] && $labelsSeen(['players' => [$soldForBeta]]) === ['Rank' => true], 'other captains still see only the game ID of that pick');
+check(!$soldForBeta['full'] && $labelsSeen(['players' => [$soldForBeta]]) === ['Rank' => true, 'Notes' => true], 'other captains still see only the card columns of that pick');
 $soldForFlyer = array_values(array_filter(player_pool($id, ['role' => 'flyer', 'captain_id' => null])['players'], fn ($p) => $p['name'] === $upName))[0];
 check(!$soldForFlyer['full'] && count($soldForFlyer['fields']) === 1, 'flyer never unlocks details');
 $waiting = array_filter(player_pool($id, $asAlpha)['players'], fn ($p) => $p['status'] === 'waiting');

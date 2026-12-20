@@ -1205,8 +1205,8 @@ function is_flyer_key(string $auctionId, string $key): bool
 /**
  * Every player and where they stand now. Waiting players come sorted by name, never in queue order,
  * so the list cannot give away who comes up next. Details: the organiser and the captain who drafted a
- * player get every visible column; everyone else (other captains, the public flyer) gets only the game
- * ID column. $access role: 'organiser', 'captain' or 'flyer'. Only the organiser sees it while the option is off.
+ * player get every visible column; other captains get the visible columns minus contact columns like
+ * Discord (as on the block); the public flyer gets only the game ID column. $access role: 'organiser', 'captain' or 'flyer'. Only the organiser sees it while the option is off.
  */
 function player_pool(string $auctionId, array $access): array
 {
@@ -1245,13 +1245,24 @@ function player_pool(string $auctionId, array $access): array
         $drafted = $status === 'sold' || $status === 'free';
         $cells = json_decode($row['data_json'], true) ?: [];
         // Full details (Discord etc.) only for the organiser and the captain who drafted this player.
-        // Everyone else, the public flyer included, gets the name and the game ID column only.
+        // Other captains get what the player card in the auction shows: the chosen columns minus contact
+        // columns, game ID first. The public flyer gets the name and the game ID column only.
         $full = $access['role'] === 'organiser'
             || ($access['role'] === 'captain' && $drafted && $row['captain_id'] !== null && (int) $row['captain_id'] === (int) ($access['captain_id'] ?? 0));
         $gameId = $columns['id_index'] >= 0 ? trim((string) ($cells[$columns['id_index']] ?? '')) : '';
+        $idField = $gameId !== '' ? [[$columns['labels'][$columns['id_index']] ?? 'ID', $gameId]] : [];
+        if ($full) {
+            $fields = player_fields($columns, $cells);
+        } elseif ($access['role'] === 'captain') {
+            $idLabel = $idField ? $idField[0][0] : null;
+            $rest = array_filter(lot_fields($columns, $cells, false), fn ($f) => $f[0] !== $idLabel);
+            $fields = array_merge($idField, array_values($rest));
+        } else {
+            $fields = $idField;
+        }
         $players[] = [
             'name'    => $row['name'],
-            'fields'  => $full ? player_fields($columns, $cells) : ($gameId !== '' ? [[$columns['labels'][$columns['id_index']] ?? 'ID', $gameId]] : []),
+            'fields'  => $fields,
             'full'    => $full,
             'status'  => $status,
             'captain' => $drafted && $row['captain_id'] !== null ? (int) $row['captain_id'] : null,

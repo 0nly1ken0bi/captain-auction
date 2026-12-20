@@ -80,7 +80,7 @@ page_start('Set up', 'setup');
       <label class="field">
         <span>Game ID column</span>
         <select class="select" id="id-col"></select>
-        <small class="tiny muted">The only detail on the public player list flyer and on other captains' player lists. A captain sees everything else only for the players they draft.</small>
+        <small class="tiny muted">The only detail on the public player list flyer, and listed first on captains' player lists.</small>
       </label>
       <div>
         <p class="label mb-2">Shown on the player card</p>
@@ -213,8 +213,8 @@ page_start('Set up', 'setup');
               <span class="switch"><input type="checkbox" data-opt-toggle="pool" aria-label="Player list for captains"><i></i></span>
             </label>
             <div class="opt-body" hidden>
-              <p class="opt-note">Before the start, each captain's link shows the full list (name and game ID) so they can <b>star</b> the players they want. Once bidding starts, their <b>Players</b> drawer lists just their starred players, which they can pin open beside the auction. A star also shows on the stage when one of their picks comes up. Players are listed A to Z, so the random order stays a surprise.</p>
-              <p class="opt-note">A captain sees the other columns you picked in step 2 only for the players they draft. Stars are private to each captain.</p>
+              <p class="opt-note">Before the start, each captain's link shows the full list (the same details as the player card in the auction) so they can <b>star</b> the players they want. Once bidding starts, their <b>Players</b> drawer lists just their starred players, which they can pin open beside the auction. A star also shows on the stage when one of their picks comes up. Players are listed A to Z, so the random order stays a surprise.</p>
+              <p class="opt-note">Contact columns like Discord are never shown to captains until they draft that player. Stars are private to each captain.</p>
               <p class="opt-note">You also get a <b>flyer link</b> on the Links step to post anywhere. Anyone with it can see each player's name, game ID and team, but can't bid or see captain links.</p>
             </div>
           </div>
