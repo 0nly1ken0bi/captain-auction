@@ -26,9 +26,14 @@ jobs:
           --health-interval=5s --health-timeout=5s --health-retries=20
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - name: No config, env or key files in the repo
         run: bash deploy/check_no_secrets.sh
+
+      - name: No AI attribution in any commit message
+        run: bash deploy/check_no_secrets.sh --messages
 
       - name: PHP syntax check
         run: |
