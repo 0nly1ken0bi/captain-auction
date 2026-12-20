@@ -1011,6 +1011,25 @@ function player_fields(array $columns, array $cells): array
     return $fields;
 }
 
+/** A contact column (Discord, e-mail, phone): never shown to captains while the player is up for bids. */
+function is_contact_label(string $label): bool
+{
+    return (bool) preg_match('/discord|e-?mail|phone/i', $label);
+}
+
+/**
+ * The player card on the block. The organiser sees every chosen column; captains get the same minus
+ * contact columns like Discord (the captain who drafts the player sees those in their player list).
+ */
+function lot_fields(array $columns, array $cells, bool $isOrganiser): array
+{
+    $fields = player_fields($columns, $cells);
+    if ($isOrganiser) {
+        return $fields;
+    }
+    return array_values(array_filter($fields, fn ($field) => !is_contact_label((string) $field[0])));
+}
+
 /** The live state of an auction for one viewer. Returns ['changed' => false] when nothing moved since $sinceVersion. */
 function auction_state(string $auctionId, array $access, int $sinceVersion = 0): array
 {
@@ -1106,7 +1125,7 @@ function auction_state(string $auctionId, array $access, int $sinceVersion = 0):
             'player'      => $player ? [
                 'id'     => (int) $player['id'],
                 'name'   => $player['name'],
-                'fields' => player_fields($columns, json_decode($player['data_json'], true) ?: []),
+                'fields' => lot_fields($columns, json_decode($player['data_json'], true) ?: [], $isOrganiser),
             ] : null,
         ];
         if ($lot['mode'] === 'sealed' && $isOpen) {

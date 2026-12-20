@@ -313,11 +313,13 @@
     // Captains see only the players they starred before the start; the organiser sees everyone.
     var mine = me();
     var starred = starSet();
-    var view = mine ? { players: pool.players.filter(function (p) { return starred[p.name]; }), captains: pool.captains } : pool;
+    // Plus the captain's own drafted players, starred or not: that is where they find their Discord and other details.
+    var view = mine ? { players: pool.players.filter(function (p) { return starred[p.name] || p.captain === mine.id; }), captains: pool.captains } : pool;
     var counts = CA.Pool.counts(view);
     $('#pool-eyebrow').textContent = mine ? '★ Your starred players' : 'Player pool';
+    var starCount = mine ? view.players.filter(function (p) { return starred[p.name]; }).length : 0;
     $('#pool-counts').textContent = mine
-      ? counts.total + ' starred · ' + counts.available + ' still available · ' + counts.drafted + ' drafted'
+      ? starCount + ' starred · ' + counts.available + ' still available · ' + counts.drafted + ' drafted'
       : counts.total + ' players · ' + counts.available + ' available · ' + counts.drafted + ' drafted';
     $$('#pool-filter [data-filter]').forEach(function (b) {
       var f = b.getAttribute('data-filter');
@@ -329,7 +331,7 @@
     var caps = CA.Pool.captainsById(pool);
     var onBlock = S && S.lot && S.lot.status === 'open' ? S.lot.player.name : null;
     shown.forEach(function (p) {
-      var card = CA.Pool.card(pool, p, { captains: caps, myCaptain: mine ? mine.id : undefined, open: !!opened[p.name], starMark: !!mine });
+      var card = CA.Pool.card(pool, p, { captains: caps, myCaptain: mine ? mine.id : undefined, open: !!opened[p.name], starMark: !!(mine && starred[p.name]) });
       if (p.name === onBlock) card.classList.add('pcard-onblock');
       list.appendChild(card);
     });

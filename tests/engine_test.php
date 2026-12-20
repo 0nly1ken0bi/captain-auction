@@ -501,5 +501,14 @@ sweep();
 check(auction_rows($finished) === 0, 'finished auction deleted after 90 days');
 check(auction_rows($abandoned) === 0, 'auction left running is deleted 90 days after its last activity');
 
+echo "- contact columns on the block\n";
+$cols = ['labels' => ['Name', 'Discord Username', 'ING Player ID', 'E-mail', 'Peak Rank'], 'visible' => [1, 2, 3, 4]];
+$cells = ['Hollow', 'hollow_dc', '4598211', 'h@example.test', 'Superstring'];
+$capFields = array_column(lot_fields($cols, $cells, false), 0);
+$orgFields = array_column(lot_fields($cols, $cells, true), 0);
+check($capFields === ['ING Player ID', 'Peak Rank'], 'captains never see Discord or e-mail on the player up for bids');
+check(in_array('Discord Username', $orgFields, true) && count($orgFields) === 4, 'the organiser still sees every chosen column on the block');
+check(!is_contact_label('ING Player ID') && is_contact_label('discord') && is_contact_label('Phone number'), 'contact columns are spotted by their label');
+
 echo "{$checks} checks, {$failures} failed\n";
 exit($failures ? 1 : 0);

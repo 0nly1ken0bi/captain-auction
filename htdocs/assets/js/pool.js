@@ -81,7 +81,7 @@
     if (mine) card.classList.add('pcard-mine');
     if (opts.open) card.open = true;
 
-    // Star (drawer only): a private shortlist kept in this browser. Clicking it must not open the card.
+    // Star (captain's pick list before the start): their private shortlist, saved on the server. Clicking it must not open the card.
     var star = null;
     if (opts.onStar) {
       var on = !!opts.starred;
