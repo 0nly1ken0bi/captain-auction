@@ -946,36 +946,29 @@ body.drawer-pinned { padding-right: var(--pin-w); }
 .idle-note span { color: var(--ink-2); font-size: .9rem; }
 .idle-note[hidden] { display: none; }
 
-/* Build hash at the start of the top bar links */
-.topnav .nav-build {
-  font-family: var(--mono); font-size: 0.82rem; font-weight: 700; letter-spacing: 0.02em;
-  color: var(--good);
-}
-.topnav a.nav-build:hover { text-decoration: underline; }
-@media (max-width: 520px) { .topnav .nav-build { display: none; } }
-
-/* Home page top bar: Live and Total auction counts, after a divider */
-.nav-stats {
-  display: flex; align-items: center; gap: var(--sp-3);
-  padding-left: var(--sp-3); border-left: 1px solid var(--line);
-}
-.nav-stat {
-  display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap;
-  color: var(--ink-2); font-size: 0.85rem; font-weight: 600;
-}
-.nav-stat b { font-size: 1rem; font-weight: 800; font-variant-numeric: tabular-nums; }
-.nav-stat-live b { color: var(--good); }
-.nav-stat-total b { color: var(--accent-2); }
+/* Top bar text: build hash, Past auctions, and (home page) Live / Total counts.
+   One size, one line height, and each text group lines up on a shared baseline. */
+.nav-links, .nav-stats, .nav-stat { display: inline-flex; align-items: baseline; white-space: nowrap; }
+.nav-links { gap: var(--sp-3); }
+.topnav .nav-links a, .topnav .nav-build, .nav-stat { font-size: 0.875rem; line-height: 1; }
+.topnav .nav-build { font-weight: 500; font-variant-numeric: tabular-nums; color: var(--ink-3); }
+.topnav a.nav-build:hover { color: var(--ink-2); }
+.topbar-left { display: flex; align-items: center; gap: var(--sp-4); min-width: 0; }
+.nav-stats { gap: var(--sp-4); padding-left: var(--sp-4); border-left: 1px solid var(--line); height: 20px; align-items: center; }
+.nav-stat { gap: .35rem; color: var(--ink-2); font-weight: 600; }
+.nav-stat b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.nav-stat-live b { color: var(--accent-2); }
+.nav-stat-total b { color: color-mix(in srgb, var(--accent) 70%, var(--ink)); }
 .nav-stat-dot {
-  width: 8px; height: 8px; border-radius: 50%; background: var(--good);
-  box-shadow: 0 0 6px var(--good); animation: nav-stat-pulse 1.8s ease-in-out infinite;
+  align-self: center; width: 6px; height: 6px; border-radius: 50%; background: var(--accent-2);
+  animation: nav-stat-pulse 1.8s ease-in-out infinite;
 }
-@keyframes nav-stat-pulse { 50% { opacity: .4; } }
+@keyframes nav-stat-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .nav-stat-dot { animation: none; } }
 @media (max-width: 520px) {
   .page-home .brand-name { display: none; }
   .page-home .topnav { gap: var(--sp-2); }
-  .nav-stats { gap: var(--sp-2); padding-left: var(--sp-2); }
-  .nav-stat { font-size: 0.78rem; gap: .3rem; }
-  .nav-stat b { font-size: 0.9rem; }
+  .topnav .nav-build { display: none; }
+  .topbar-left { gap: var(--sp-3); }
+  .nav-stats { gap: var(--sp-3); padding-left: var(--sp-3); }
 }
