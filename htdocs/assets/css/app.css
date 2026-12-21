@@ -789,7 +789,12 @@ body.drawer-lock { overflow: hidden; }
 .pcard-peek-item i { font-style: normal; font-weight: 500; color: var(--ink-3); }
 .pcard[open] .pcard-peek { display: none; }
 
-.pcard-more { align-self: flex-start; font-size: 0.75rem; font-weight: 700; color: var(--accent); }
+/* Bottom line of every card: "+N more" on the left, status on the right. The name keeps the full width above. */
+.pcard-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: 22px; }
+.pcard-foot .pchip { margin-left: auto; }
+/* One line per name, so tiles in a row match. Opening the card shows a long name in full. */
+.pcard:not([open]):not(.pcard-flat) .pcard-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pcard-more { font-size: 0.75rem; font-weight: 700; color: var(--accent); }
 .pcard-more::after { content: " ▾"; }
 .pcard[open] .pcard-more::after { content: " ▴"; }
 .pcard-more-open, .pcard[open] .pcard-more-closed { display: none; }
@@ -904,6 +909,31 @@ body.drawer-lock { overflow: hidden; }
 .pick-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .pick-tools .input { flex: 1 1 220px; }
 .pick-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+/* Room for two details even when a player has fewer, so every closed tile is the same height. */
+.pick-grid .pcard-peek { grid-auto-rows: 1.25rem; min-height: calc(2.5rem + 2px); align-content: start; }
+.pick-grid .pcard-peek-item { line-height: 1.25rem; }
+.pick-sort { display: flex; align-items: center; gap: var(--sp-2); flex: 0 1 280px; min-width: 0; }
+.pick-sort > span { white-space: nowrap; }
+.pick-order .pick-sort .input { flex: 1 1 0; min-width: 0; min-height: 40px; padding-block: 6px; text-overflow: ellipsis; }
+.pick-order .btn { min-height: 40px; }
+.pick-order .btn[hidden], .pick-filters[hidden] { display: none; }
+#pick-filters-btn.on { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
+#pick-shown { margin-left: auto; }
+.pick-filters {
+  display: grid; gap: var(--sp-3) var(--sp-4); grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-2);
+}
+.pick-filter { display: grid; gap: 6px; align-content: start; min-width: 0; }
+.pick-filter-name { font-size: 0.8rem; font-weight: 600; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-filter .input { min-height: 40px; padding-block: 6px; font-size: 0.9rem; }
+.pick-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.pick-choice {
+  max-width: 100%; min-height: 36px; padding: 4px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-full);
+  background: transparent; color: var(--ink-2); font: inherit; font-size: 0.82rem; font-weight: 600; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.pick-choice:hover { border-color: var(--accent); color: var(--ink); }
+.pick-choice[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
 #pick-card .card-head { align-items: flex-start; gap: 12px; }
 #pick-count { white-space: nowrap; flex: none; }
 

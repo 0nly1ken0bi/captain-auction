@@ -5,7 +5,7 @@ page_start('Privacy', 'legal');
 ?>
 <main class="wrap wrap-narrow">
   <article class="card legal">
-    <p class="eyebrow">Last updated 20 December 2026</p>
+    <p class="eyebrow">Last updated 21 December 2026</p>
     <h1 class="page-title">Privacy</h1>
     <p>Captain Auction is a free hobby tool for running player draft auctions. It has no accounts, no ads and no tracking. This page explains what it stores, who can see it and when it is deleted.</p>
 
@@ -22,7 +22,7 @@ page_start('Privacy', 'legal');
     <p>To stop one connection from creating hundreds of auctions, new auctions are counted per connection for one hour. The connection's address is never stored as-is: only a one-way keyed hash, deleted once the hour has passed.</p>
 
     <h2>Your browser</h2>
-    <p>Your theme choice, whether you pinned the player list open, and your <a href="history.php">Past auctions</a> list are saved in your own browser (local storage), not on the server. Remove an auction from that list there, or clear your browser's site data to remove everything.</p>
+    <p>Your theme choice, whether you pinned the player list open, how you sorted and filtered it as a captain, and your <a href="history.php">Past auctions</a> list are saved in your own browser (local storage), not on the server. Remove an auction from that list there, or clear your browser's site data to remove everything.</p>
 
     <h2>Hosting</h2>
     <p>The site is hosted by InfinityFree. Like any web host, their servers may keep standard access logs, and they set a cookie for their browser security check so the site can load. That cookie is theirs and is only used for that check.</p>

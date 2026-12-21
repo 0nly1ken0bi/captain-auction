@@ -52,6 +52,14 @@ page_start('Auction', 'room');
               <button type="button" data-filter="starred" aria-pressed="false">★ Starred</button>
             </div>
           </div>
+          <div class="pick-tools pick-order">
+            <label class="pick-sort"><span class="small muted">Sort by</span><select class="input" id="pick-sort"></select></label>
+            <button type="button" class="btn btn-sm" id="pick-dir"></button>
+            <button type="button" class="btn btn-sm" id="pick-filters-btn" aria-expanded="false" aria-controls="pick-filters">Filters</button>
+            <button type="button" class="btn btn-sm" id="pick-reset" hidden>Reset</button>
+            <span class="tiny muted" id="pick-shown" role="status"></span>
+          </div>
+          <div class="pick-filters" id="pick-filters" hidden></div>
           <div class="flyer-grid pick-grid" id="pick-list" aria-live="polite"></div>
         </section>
         <section class="card card-tight" id="bid-card" hidden></section>

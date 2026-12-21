@@ -57,6 +57,75 @@
     });
   };
 
+  // ---- sorting and filtering by any column the viewer was sent (nothing here knows what the columns are)
+
+  var MAX_CHOICES = 8;       // up to this many different values: tap to choose. More: type to match.
+  var MAX_SUGGESTIONS = 60;
+
+  function compare(a, b) { return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }); }
+
+  function fieldValue(p, label) {
+    for (var i = 0; i < p.fields.length; i++) if (p.fields[i][0] === label) return String(p.fields[i][1]).trim();
+    return '';
+  }
+
+  function distinct(values) {
+    var seen = Object.create(null);
+    return values.filter(function (v) {
+      var k = v.toLowerCase();
+      if (!v || seen[k]) return false;
+      seen[k] = true;
+      return true;
+    }).sort(compare);
+  }
+
+  /**
+   * The columns in this list: { label, choices, suggestions }. choices = the few values to tap, or null when
+   * there are too many; suggestions = values (or the parts of "a, b, c" lists) offered while typing.
+   */
+  Pool.columns = function (pool) {
+    var labels = [], byLabel = Object.create(null);
+    pool.players.forEach(function (p) {
+      p.fields.forEach(function (f) {
+        if (!byLabel[f[0]]) { byLabel[f[0]] = []; labels.push(f[0]); }
+        byLabel[f[0]].push(String(f[1]).trim());
+      });
+    });
+    return labels.map(function (label) {
+      var all = byLabel[label];
+      var values = distinct(all);
+      var few = values.length <= MAX_CHOICES && (values.length < all.length || values.length === 1);
+      var parts = few ? [] : distinct([].concat.apply([], all.map(function (v) {
+        return v.split(/[,;\n]/).map(function (s) { return s.trim(); });
+      })));
+      return { label: label, choices: few ? values : null, suggestions: parts.length <= MAX_SUGGESTIONS ? parts : [] };
+    });
+  };
+
+  /** Keeps players matching every filter: { label: ['Yes', 'Maybe'] } = any of these, { label: 'a, b' } = contains a or b. */
+  Pool.match = function (players, filters) {
+    var labels = Object.keys(filters);
+    return players.filter(function (p) {
+      return labels.every(function (label) {
+        var want = filters[label], value = fieldValue(p, label).toLowerCase();
+        if (Array.isArray(want)) return !want.length || want.some(function (w) { return w.toLowerCase() === value; });
+        var words = want.toLowerCase().split(',').map(function (w) { return w.trim(); }).filter(Boolean);
+        return !words.length || words.some(function (w) { return value.indexOf(w) >= 0; });
+      });
+    });
+  };
+
+  /** Sorted by a column ('' = name). Players with nothing in that column always come last. */
+  Pool.sort = function (players, label, desc) {
+    var dir = desc ? -1 : 1;
+    return players.slice().sort(function (a, b) {
+      if (!label) return dir * compare(a.name, b.name);
+      var x = fieldValue(a, label), y = fieldValue(b, label);
+      if (!x !== !y) return x ? -1 : 1;
+      return dir * compare(x, y) || compare(a.name, b.name);
+    });
+  };
+
   function captainsById(pool) {
     var map = {};
     pool.captains.forEach(function (c) { map[c.id] = c; });
@@ -106,12 +175,14 @@
     }
 
     var summary = el('summary.pcard-sum',
-      el('div.pcard-head', star, el('h3.pcard-name', p.name), el('span.pchip.pchip-' + st.cls, CA.T(st.label))),
+      el('div.pcard-head', star, el('h3.pcard-name', { title: p.name }, p.name)),
       peek.length ? el('div.pcard-peek', peek.map(function (f) {
         return el('span.pcard-peek-item', { title: f[0] + ': ' + f[1] }, el('i', f[0]), ' ', String(f[1]));
       })) : null,
       team ? teamLine(team, p, mine) : null,
-      more > 0 ? el('span.pcard-more', el('span.pcard-more-closed', '+' + more + ' more'), el('span.pcard-more-open', 'Less')) : null);
+      el('div.pcard-foot',
+        more > 0 ? el('span.pcard-more', el('span.pcard-more-closed', '+' + more + ' more'), el('span.pcard-more-open', 'Less')) : null,
+        el('span.pchip.pchip-' + st.cls, CA.T(st.label))));
     card.appendChild(summary);
 
     if (fields.length) {

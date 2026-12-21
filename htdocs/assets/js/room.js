@@ -508,17 +508,122 @@
       b.setAttribute('aria-pressed', f === pickFilter ? 'true' : 'false');
       b.textContent = CA.Pool.filterText(f, f === 'starred' ? starCount : pool.players.length);
     });
+    renderPickTools();
+    var opened = CA.Pool.openNames(list);
     CA.clear(list);
     var caps = CA.Pool.captainsById(pool);
-    var shown = CA.Pool.filter(pool, $('#pick-search').value, pickFilter === 'starred' ? 'starred' : 'all', starred);
+    var found = CA.Pool.filter(pool, $('#pick-search').value, pickFilter === 'starred' ? 'starred' : 'all', starred);
+    var shown = CA.Pool.sort(CA.Pool.match(found, pickView.filters), pickView.sort, pickView.desc);
     shown.forEach(function (p) {
-      list.appendChild(CA.Pool.card(pool, p, { captains: caps, starred: !!starred[p.name], onStar: toggleStar }));
+      list.appendChild(CA.Pool.card(pool, p, { captains: caps, starred: !!starred[p.name], onStar: toggleStar, open: !!opened[p.name] }));
     });
+    $('#pick-shown').textContent = shown.length < pool.players.length ? 'Showing ' + shown.length + ' of ' + pool.players.length : '';
     if (!shown.length) {
-      list.appendChild(el('p.empty', $('#pick-search').value.trim() ? T('No players match that search.') : T('No starred players yet. Tap ☆ next to a name.')));
+      list.appendChild(el('p.empty', found.length ? T('No players match your filters.')
+        : $('#pick-search').value.trim() ? T('No players match that search.') : T('No starred players yet. Tap ☆ next to a name.')));
     }
   }
 
+  // Each captain's own sorting and filters: any column they can see. Remembered in their browser, per captain link.
+  var pickView = null;        // { sort: column label or '' for the name, desc, filters: { label: [values] | text } }
+  var pickColumnsKey = null;  // the controls are only rebuilt when the columns change, so a refresh never closes them
+
+  function pickViewKey() { return 'ca-pick-' + params.id + '-' + me().id; }
+
+  function loadPickView(columns) {
+    var saved = null;
+    try { saved = JSON.parse(localStorage.getItem(pickViewKey())); } catch (e) { /* nothing saved */ }
+    saved = pickView || saved || {};
+    var filters = {}, sort = '';
+    columns.forEach(function (c) {
+      if (saved.sort === c.label) sort = c.label;
+      var want = (saved.filters || {})[c.label];
+      if (c.choices && Array.isArray(want)) {
+        want = want.filter(function (v) { return c.choices.indexOf(v) >= 0; });
+        if (want.length) filters[c.label] = want;
+      } else if (!c.choices && typeof want === 'string' && want.trim()) filters[c.label] = want;
+    });
+    pickView = { sort: sort, desc: !!saved.desc, filters: filters };
+  }
+
+  function pickViewChanged() {
+    try { localStorage.setItem(pickViewKey(), JSON.stringify(pickView)); } catch (e) { /* not remembered, still works now */ }
+    renderPick();
+  }
+
+  function setPickFilter(label, want) {
+    if (want.length) pickView.filters[label] = want; else delete pickView.filters[label];
+    pickViewChanged();
+  }
+
+  function renderPickTools() {
+    var columns = CA.Pool.columns(pool);
+    var key = JSON.stringify(columns);
+    if (key !== pickColumnsKey) {
+      pickColumnsKey = key;
+      loadPickView(columns);
+      var select = CA.clear($('#pick-sort'));
+      select.appendChild(el('option', { value: '' }, 'Name'));
+      columns.forEach(function (c) { select.appendChild(el('option', { value: c.label }, c.label)); });
+      select.value = pickView.sort;
+      buildPickFilters(columns);
+    }
+    var dir = $('#pick-dir');
+    dir.textContent = pickView.desc ? 'Z to A ↓' : 'A to Z ↑';
+    dir.title = 'Tap to reverse the order. Numbers go ' + (pickView.desc ? 'high to low.' : 'low to high.');
+    var active = Object.keys(pickView.filters).length;
+    var button = $('#pick-filters-btn');
+    button.hidden = !columns.length;
+    button.textContent = 'Filters' + (active ? ' (' + active + ')' : '');
+    button.classList.toggle('on', active > 0);
+    $('#pick-reset').hidden = !active && !pickView.sort && !pickView.desc;
+  }
+
+  function buildPickFilters(columns) {
+    var box = CA.clear($('#pick-filters'));
+    columns.forEach(function (c, i) {
+      var name = el('span.pick-filter-name', { id: 'pick-f' + i, title: c.label }, c.label);
+      if (c.choices) {
+        box.appendChild(el('div.pick-filter', { role: 'group', 'aria-labelledby': 'pick-f' + i }, name,
+          el('div.pick-choices', c.choices.map(function (value) {
+            var on = (pickView.filters[c.label] || []).indexOf(value) >= 0;
+            var chip = el('button.pick-choice', { type: 'button', 'aria-pressed': on ? 'true' : 'false', title: value }, value);
+            chip.addEventListener('click', function () {
+              var want = (pickView.filters[c.label] || []).slice();
+              var at = want.indexOf(value);
+              if (at >= 0) want.splice(at, 1); else want.push(value);
+              chip.setAttribute('aria-pressed', at >= 0 ? 'false' : 'true');
+              setPickFilter(c.label, want);
+            });
+            return chip;
+          }))));
+        return;
+      }
+      var input = el('input.input', { type: 'text', autocomplete: 'off', placeholder: 'Contains... (commas for either)', 'aria-labelledby': 'pick-f' + i });
+      input.value = pickView.filters[c.label] || '';
+      input.addEventListener('input', function () { setPickFilter(c.label, input.value.trim() ? input.value : ''); });
+      var row = el('div.pick-filter', name, input);
+      if (c.suggestions.length) {
+        input.setAttribute('list', 'pick-l' + i);
+        row.appendChild(el('datalist', { id: 'pick-l' + i }, c.suggestions.map(function (s) { return el('option', { value: s }); })));
+      }
+      box.appendChild(row);
+    });
+  }
+
+  $('#pick-sort').addEventListener('change', function () { pickView.sort = this.value; pickViewChanged(); });
+  $('#pick-dir').addEventListener('click', function () { pickView.desc = !pickView.desc; pickViewChanged(); });
+  $('#pick-filters-btn').addEventListener('click', function () {
+    var box = $('#pick-filters');
+    box.hidden = !box.hidden;
+    this.setAttribute('aria-expanded', box.hidden ? 'false' : 'true');
+  });
+  $('#pick-reset').addEventListener('click', function () {
+    pickView = { sort: '', desc: false, filters: {} };
+    pickColumnsKey = null;
+    pickViewChanged();
+    $('#pick-sort').focus();
+  });
   $('#pick-search').addEventListener('input', renderPick);
   $$('#pick-filter [data-filter]').forEach(function (b) {
     b.addEventListener('click', function () { pickFilter = b.getAttribute('data-filter'); renderPick(); });
