@@ -27,6 +27,8 @@
   }).catch(function (error) { fail(error.message); });
 
   function render(h) {
+    CA.setWords(h.auction.settings);
+    var T = CA.T;
     var captains = {};
     h.captains.forEach(function (c) { captains[c.id] = c; });
     var players = {};
@@ -45,7 +47,7 @@
     var drafted = h.players.filter(function (p) { return p.status === 'sold' || p.status === 'free'; });
     var spent = drafted.reduce(function (sum, p) { return sum + (p.price || 0); }, 0);
     $('#res-sub').textContent = (h.auction.finished_at ? 'Finished ' + CA.dateTime(h.auction.finished_at) + ' · ' : '') +
-      (h.auction.mode === 'sealed' ? 'Sealed bids' : 'Live bidding') + ' · ' + drafted.length + ' of ' + h.players.length + ' players drafted · ' + CA.num(spent) + ' tokens spent';
+      (h.auction.mode === 'sealed' ? 'Sealed bids' : 'Live bidding') + ' · ' + drafted.length + ' of ' + h.players.length + T(' players drafted') + ' · ' + CA.num(spent) + ' tokens spent';
     $('#back-room').href = CA.link('room.php', params.id, params.key);
     $('#retention').textContent = h.auction.status === 'finished' ? CA.retentionText(h.auction.delete_at) : 'Auctions are deleted automatically 90 days after they finish.';
     if (h.me && h.me.role === 'organiser') {
@@ -61,7 +63,7 @@
       var list = el('ul.roster', roster.map(function (p) {
         return el('li', el('span', p.name), el('span.price', p.status === 'free' ? 'free' : CA.num(p.price) + (p.overdraft ? ' (OD)' : '')));
       }));
-      if (!roster.length) list.appendChild(el('li.slot', el('span', 'No players')));
+      if (!roster.length) list.appendChild(el('li.slot', el('span', T('No players'))));
       var notes = [];
       if (c.bonus) notes.push('+' + CA.num(c.bonus) + ' bonus tokens');
       if (c.overdrafts_used) notes.push(c.overdrafts_used + ' overdraft' + (c.overdrafts_used === 1 ? '' : 's') + ' used (' + CA.num(c.overdraft_used) + ' tokens over the cap)');
@@ -76,9 +78,9 @@
 
     // Transactions
     var tx = drafted.slice().sort(function (a, b) { return (a.acquired || 0) - (b.acquired || 0); });
-    $('#tx-count').textContent = tx.length + ' players';
+    $('#tx-count').textContent = tx.length + T(' players');
     var txTable = CA.clear($('#tx-table'));
-    txTable.appendChild(el('thead', el('tr', el('th.num', '#'), el('th', 'Player'), el('th', 'Team'), el('th', 'Captain'), el('th.num', 'Price'), el('th.num', 'Round'), el('th', 'Time'))));
+    txTable.appendChild(el('thead', el('tr', el('th.num', '#'), el('th', T('Player')), el('th', T('Team')), el('th', T('Captain')), el('th.num', 'Price'), el('th.num', 'Round'), el('th', 'Time'))));
     txTable.appendChild(el('tbody', tx.map(function (p, i) {
       var c = captains[p.captain] || {};
       return el('tr', el('td.num', i + 1), el('td', p.name), el('td', c.team || ''), el('td', c.name || ''),
@@ -94,37 +96,37 @@
     var events = h.events.filter(function (e) { return e.type !== 'lot'; });
     $('#log-count').textContent = events.length + ' entries';
     var logTable = CA.clear($('#log-table'));
-    logTable.appendChild(el('thead', el('tr', el('th', 'Time'), el('th', 'Event'), el('th', 'Player'), el('th', 'Team'), el('th.num', 'Tokens'), el('th', 'Note'))));
+    logTable.appendChild(el('thead', el('tr', el('th', 'Time'), el('th', 'Event'), el('th', T('Player')), el('th', T('Team')), el('th.num', 'Tokens'), el('th', 'Note'))));
     logTable.appendChild(el('tbody', events.slice().reverse().map(function (e) {
       var c = captains[e.captain] || {};
       var p = players[e.player] || {};
       return el('tr', { style: c.color ? { '--team': c.color } : null },
-        el('td', CA.timeOfDay(e.at)), el('td', EVENT[e.type] || e.type), el('td', p.name || ''), el('td', c.team || ''),
+        el('td', CA.timeOfDay(e.at)), el('td', T(EVENT[e.type] || e.type)), el('td', p.name || ''), el('td', c.team || ''),
         el('td.num', e.amount === null || e.amount === undefined ? '' : CA.num(e.amount)), el('td', e.note || ''));
     })));
 
     // Downloads
-    setButton('#dl-players', 'Players and teams (CSV)', function () {
+    setButton('#dl-players', T('Players and teams (CSV)'), function () {
       var labels = h.columns.labels.map(function (l, i) { return { label: l, index: i }; })
         .filter(function (x) { return x.label && x.index !== h.columns.name_index; });
-      var rows = [['Player', 'Status', 'Team', 'Captain', 'Price', 'Overdraft', 'Round', 'Acquired', 'Team penalty'].concat(labels.map(function (x) { return x.label; }))];
+      var rows = [[T('Player'), 'Status', T('Team'), T('Captain'), 'Price', 'Overdraft', 'Round', 'Acquired', T('Team penalty')].concat(labels.map(function (x) { return x.label; }))];
       h.players.slice().sort(function (a, b) {
         var ta = captains[a.captain] ? captains[a.captain].team : '~';
         var tb = captains[b.captain] ? captains[b.captain].team : '~';
         return ta === tb ? (a.acquired || 0) - (b.acquired || 0) : (ta < tb ? -1 : 1);
       }).forEach(function (p) {
         var c = captains[p.captain] || {};
-        rows.push([p.name, STATUS[p.status] || p.status, c.team || '', c.name || '', p.price === null ? '' : p.price, p.overdraft || '', p.round || '', p.acquired ? new Date(p.acquired).toISOString() : '', teamPenalty(captains[p.captain])]
+        rows.push([p.name, T(STATUS[p.status] || p.status), c.team || '', c.name || '', p.price === null ? '' : p.price, p.overdraft || '', p.round || '', p.acquired ? new Date(p.acquired).toISOString() : '', teamPenalty(captains[p.captain])]
           .concat(labels.map(function (x) { return p.cells[x.index] || ''; })));
       });
       CA.download(slug + '-players.csv', CSV.stringify(rows), 'text/csv;charset=utf-8');
     });
     setButton('#dl-events', 'Bid log (CSV)', function () {
-      var rows = [['Time', 'Event', 'Round', 'Player', 'Team', 'Captain', 'Tokens', 'Note']];
+      var rows = [['Time', 'Event', 'Round', T('Player'), T('Team'), T('Captain'), 'Tokens', 'Note']];
       h.events.forEach(function (e) {
         var c = captains[e.captain] || {};
         var p = players[e.player] || {};
-        rows.push([new Date(e.at).toISOString(), EVENT[e.type] || e.type, e.round || '', p.name || '', c.team || '', c.name || '', e.amount === null ? '' : e.amount, e.note || '']);
+        rows.push([new Date(e.at).toISOString(), T(EVENT[e.type] || e.type), e.round || '', p.name || '', c.team || '', c.name || '', e.amount === null ? '' : e.amount, e.note || '']);
       });
       CA.download(slug + '-bid-log.csv', CSV.stringify(rows), 'text/csv;charset=utf-8');
     });

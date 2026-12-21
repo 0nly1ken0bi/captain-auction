@@ -1,6 +1,7 @@
 (function () {
   'use strict';
   var el = CA.el, $ = CA.$, $$ = CA.$$;
+  var T = CA.T;   // the page's own text in this auction's words (never names)
   var params = CA.linkParams();
 
   var MAX_PLAYERS = 500;
@@ -55,6 +56,9 @@
     if (setup.captains && setup.captains.length) state.saved = setup;
     $('#setup-title').textContent = setup.title;
     document.title = setup.title + ' · Setup · Captain Auction';
+    if (!state.settings.words) state.settings.words = {};
+    CA.setWords(state.settings);
+    renderKind();
     $('#wizard-nav').hidden = false;
     $('#wizard-foot').hidden = false;
     state.reached = state.rows.length ? (state.captains.length >= 2 ? 4 : 2) : 0;
@@ -62,7 +66,7 @@
     renderQuickLinks();
     var del = $('#delete-btn');
     del.hidden = false;
-    del.title = 'Remove this auction and its player list from the server. Auctions that never start are deleted automatically 30 days after they were created.';
+    del.title = 'Delete this auction and everything in it for good. Auctions that never start are deleted automatically 30 days after they were created.';
     del.addEventListener('click', function () { CA.deleteAuction(params.id, params.key, state.title, del); });
   }).catch(function (error) { fail(error.message); });
 
@@ -80,6 +84,50 @@
     while (out.length < state.labels.length) out.push('');
     return out;
   }
+
+  // ------------------------------------------------------------ players or items, and the words for them
+
+  function isItems() { return state.settings.item_sale === 1; }
+
+  /** Rewords the page. Team names we filled in ourselves ("Team Ana") follow the new word. */
+  function applyWords() {
+    var before = T('Team') + ' ';
+    CA.setWords(state.settings);
+    state.captains.forEach(function (c) { if (c.name && c.team === before + c.name) c.team = T('Team') + ' ' + c.name; });
+    renderKind();
+    renderPlayers();
+    renderQuickLinks();
+  }
+
+  function renderKind() {
+    var kind = isItems() ? 1 : 0;
+    $$('#kind-switch button').forEach(function (card) {
+      card.setAttribute('aria-pressed', Number(card.getAttribute('data-kind')) === kind ? 'true' : 'false');
+    });
+    $$('[data-word]').forEach(function (input) {
+      var key = input.getAttribute('data-word');
+      input.placeholder = CA.WORDS[kind][key];
+      if (document.activeElement !== input) input.value = state.settings.words[key] || '';
+    });
+    $('#sample-link').href = kind ? 'assets/sample-items.csv' : 'assets/sample-players.csv';
+    // Only people can captain a team or be a substitute.
+    $('#remove-captains-label').hidden = !!kind;
+    optCard('subs').hidden = !!kind;
+  }
+
+  $$('#kind-switch button').forEach(function (card) {
+    card.addEventListener('click', function () {
+      state.settings.item_sale = Number(card.getAttribute('data-kind'));
+      applyWords();
+    });
+  });
+  $$('[data-word]').forEach(function (input) {
+    input.addEventListener('input', function () {
+      state.settings.words[input.getAttribute('data-word')] = input.value.trim();
+      applyWords();
+      rulesNote();
+    });
+  });
 
   // ------------------------------------------------------------ steps
 
@@ -130,21 +178,25 @@
     if (step === 0 && !state.rows.length) {
       // Pasted text that was never loaded with its button still counts.
       if ($('#csv-paste').value.trim()) loadCsv($('#csv-paste').value);
-      if (!state.rows.length) return 'Upload a player list first.';
+      if (!state.rows.length) return T('Upload a player list first.');
     }
-    if (step === 1 && !(state.nameIndex >= 0 && state.nameIndex < state.labels.length)) return 'Choose the player name column.';
+    if (step === 1 && !(state.nameIndex >= 0 && state.nameIndex < state.labels.length)) return T('Choose the column with the player names.');
     if (step === 2) {
       readCaptains();
-      if (state.captains.length < 2) return 'Add at least two captains.';
-      if (state.captains.some(function (c) { return !c.name; })) return 'Every captain needs a name.';
-      if (poolRows().length === 0) return 'There are no players left in the pool.';
+      if (state.captains.length < 2) return T('Add at least two captains.');
+      if (state.captains.some(function (c) { return !c.name; })) return T('Every captain needs a name.');
+      if (poolRows().length === 0) return T('Everyone on your list is a captain, so there is nobody to bid on. Add more players.');
     }
     if (step === 3) {
       readSettings();
       var bad = !rulesReady ? [] : $$('[data-setting]').filter(function (input) {
         return !inactive(input) && !(Number(input.value) >= Number(input.min || 1));
       });
-      if (bad.length) return 'Check the highlighted rule values.';
+      if (['player', 'captain', 'team'].some(function (key) { return state.settings.words[key + 's'] && !state.settings.words[key]; })) {
+        showTab('advanced');
+        return 'Under Use your own words, fill in the box for one as well as more than one.';
+      }
+      if (bad.length) return 'Check the highlighted boxes. A number is missing or too low.';
     }
     return '';
   }
@@ -191,19 +243,19 @@
 
   function loadCsv(text) {
     var rows = CSV.parse(text);
-    if (rows.length < 2) { CA.toast('Need a header row and at least one player.', 'bad'); return; }
+    if (rows.length < 2) { CA.toast(T('Your list needs a row of column titles and at least one player below it.'), 'bad'); return; }
     var header = rows[0].slice(0, MAX_COLUMNS);
     state.labels = header.map(CSV.label);
     var body = rows.slice(1).map(pad);
     if (body.length > MAX_PLAYERS) {
-      CA.toast('Only the first ' + MAX_PLAYERS + ' players were kept.', 'bad');
+      CA.toast('Your list is too long. Only the first ' + MAX_PLAYERS + T(' players were added.'), 'bad');
       body = body.slice(0, MAX_PLAYERS);
     }
     state.rows = body;
     state.nameIndex = guessNameColumn();
     state.visible = guessVisible();
     state.idIndex = guessIdColumn();
-    CA.toast(body.length + ' players loaded', 'good');
+    CA.toast(body.length + T(' players loaded'), 'good');
     renderPlayers();
   }
 
@@ -235,12 +287,12 @@
     var remove = el('button.btn.btn-sm', { type: 'button' }, cols.length === 1 ? 'Remove this column' : 'Remove these columns');
     remove.addEventListener('click', function () {
       dropColumns(cols);
-      CA.toast('Removed ' + cols.length + ' column' + (cols.length === 1 ? '' : 's') + '. They will not be uploaded.', 'good');
+      CA.toast('Removed ' + cols.length + ' column' + (cols.length === 1 ? '' : 's') + '. Nothing from ' + (cols.length === 1 ? 'it' : 'them') + ' will be saved.', 'good');
       renderPlayers();
     });
     CA.clear(box).appendChild(el('div.stack',
-      el('div', el('b', 'This list looks like it has personal details: '), names + '. The draft doesn\'t need these, and they would be stored on the server with the auction.'),
-      el('div.row', remove, el('span.tiny', 'or remove them from your sheet and upload it again.'))));
+      el('div', el('b', 'Your list seems to include personal details: '), names + '. You don\'t need these for the auction, and they would be saved with it.'),
+      el('div.row', remove, el('span.tiny', 'or delete them from your file and upload it again.'))));
   }
 
   /** Removes columns from the loaded list before anything is uploaded. */
@@ -270,6 +322,7 @@
       var s = 0;
       if (/in.?game|\bign\b|player name|gamer ?tag|nickname/.test(l)) s += 6;
       if (/user ?name|\bname\b/.test(l)) s += 3;
+      if (isItems() && /\b(item|title|product)\b/.test(l)) s += 3;
       if (/discord|email|e-mail|timestamp|id\b|rank|team|captain|note/.test(l)) s -= 4;
       var filled = state.rows.filter(function (r) { return (r[i] || '').trim(); }).length;
       if (filled < state.rows.length * 0.8) s -= 2;
@@ -295,7 +348,7 @@
     preview.hidden = !state.rows.length;
     checkSensitive();
     if (!state.rows.length) return;
-    $('#players-count').textContent = state.rows.length + ' players, ' + state.labels.length + ' columns';
+    $('#players-count').textContent = state.rows.length + T(' players, ') + state.labels.length + ' columns';
     var table = CA.clear($('#preview-table'));
     table.appendChild(el('thead', el('tr', state.labels.map(function (l) { return el('th', { title: l }, l); }))));
     table.appendChild(el('tbody', state.rows.slice(0, 50).map(function (r) {
@@ -335,7 +388,7 @@
       select.appendChild(el('option', { value: i, selected: i === state.nameIndex }, label + ' (e.g. ' + (state.rows[0] ? state.rows[0][i] || '' : '') + ')'));
     });
     var idSelect = CA.clear($('#id-col'));
-    idSelect.appendChild(el('option', { value: -1, selected: state.idIndex < 0 }, 'None (name only)'));
+    idSelect.appendChild(el('option', { value: -1, selected: state.idIndex < 0 }, 'None (only show names)'));
     state.labels.forEach(function (label, i) {
       if (i === state.nameIndex) return;
       idSelect.appendChild(el('option', { value: i, selected: i === state.idIndex }, label + ' (e.g. ' + (state.rows[0] ? state.rows[0][i] || '' : '') + ')'));
@@ -351,7 +404,7 @@
       var item = el('label.col-item', box,
         el('div.grow', el('b', label), el('div.col-sample', sampleFor(i))),
         isName ? el('span.pill.pill-accent', 'Name') : null,
-        i === state.idIndex ? el('span.pill', { title: 'Shown on the public flyer and to every captain' }, 'Game ID') : null);
+        i === state.idIndex ? el('span.pill', { title: T('Shown on the public player list and to every captain') }, isItems() ? 'ID' : 'Game ID') : null);
       if (isName) item.classList.add('is-name');
       list.appendChild(item);
     });
@@ -360,10 +413,10 @@
   // ------------------------------------------------------------ step 3: captains
 
   $('#add-captain').appendChild(CA.svg(CA.icons.plus));
-  $('#add-captain').appendChild(document.createTextNode(' Add captain'));
+  $('#add-captain').appendChild(document.createTextNode(T(' Add captain')));
   $('#add-captain').addEventListener('click', function () {
     readCaptains();
-    if (state.captains.length >= MAX_CAPTAINS) { CA.toast('Up to ' + MAX_CAPTAINS + ' captains.', 'bad'); return; }
+    if (state.captains.length >= MAX_CAPTAINS) { CA.toast('Up to ' + MAX_CAPTAINS + T(' captains.'), 'bad'); return; }
     state.captains.push({ name: '', team: '', bonus: 0, overdraft: 0 });
     renderCaptains();
     var inputs = $$('#captain-list input[data-field="name"]');
@@ -378,7 +431,7 @@
 
   function suggestedCaptains() {
     var col = captainColumn();
-    if (col < 0) return [];
+    if (col < 0 || isItems()) return [];
     var taken = state.captains.map(function (c) { return c.name.toLowerCase(); });
     return state.rows.filter(function (r) { return /^\s*(y|yes|true|1|x)\b/i.test(r[col] || ''); })
       .map(function (r) { return (r[state.nameIndex] || '').trim(); })
@@ -419,7 +472,7 @@
     var list = CA.clear($('#captain-list'));
     if (!state.captains.length) state.captains = [{ name: '', team: '' }, { name: '', team: '' }];
     state.captains.forEach(function (c, i) {
-      var remove = el('button.btn.btn-sm.btn-ghost', { type: 'button', 'aria-label': 'Remove captain', title: 'Remove', onclick: function () {
+      var remove = el('button.btn.btn-sm.btn-ghost', { type: 'button', 'aria-label': T('Remove captain'), title: 'Remove', onclick: function () {
         readCaptains();
         state.captains.splice(i, 1);
         renderCaptains();
@@ -427,14 +480,14 @@
       list.appendChild(el('div.captain-row', { style: c.color ? { '--team': c.color } : null },
         el('span.swatch'),
         el('div.inputs',
-          el('input.input', { 'data-field': 'name', maxlength: 60, placeholder: 'Captain ' + (i + 1) + ' name', value: c.name || '', 'aria-label': 'Captain name' }),
-          el('input.input', { 'data-field': 'team', maxlength: 60, placeholder: 'Team name (optional)', value: c.team || '', 'aria-label': 'Team name' }),
+          el('input.input', { 'data-field': 'name', maxlength: 60, placeholder: T('Captain ') + (i + 1) + ' name', value: c.name || '', 'aria-label': T('Captain name') }),
+          el('input.input', { 'data-field': 'team', maxlength: 60, placeholder: T('Team name (optional)'), value: c.team || '', 'aria-label': T('Team name') }),
           remove)));
     });
   }
 
   function poolRows() {
-    if (!state.removeCaptains) return state.rows;
+    if (!state.removeCaptains || isItems()) return state.rows;
     var names = state.captains.map(function (c) { return c.name.toLowerCase(); }).filter(Boolean);
     return state.rows.filter(function (r) { return names.indexOf((r[state.nameIndex] || '').trim().toLowerCase()) < 0; });
   }
@@ -462,7 +515,7 @@
 
   // ---- Advanced options: each is its own card with an on/off switch.
 
-  var OPTIONS = ['cap', 'overdraft', 'bonus', 'subs', 'pool', 'reject'];
+  var OPTIONS = ['cap', 'overdraft', 'bonus', 'subs', 'keep', 'spend', 'pool', 'words', 'reject'];
   var adv = null;          // which options are switched on
   var rulesReady = false;  // the rules form has been filled at least once
 
@@ -475,13 +528,20 @@
       overdraft: st.max_bid_pct > 0 && st.overdraft_max > 0,
       bonus: state.captains.some(function (c) { return c.bonus > 0; }),
       subs: typeof st.sub_column === 'number' && st.sub_column >= 0,
+      keep: st.free_fill === 0,
+      spend: st.hold_back === 0,
       pool: !!st.player_list,
+      words: Object.keys(st.words).some(function (key) { return st.words[key]; }),
       reject: !!st.allow_reject
     };
     return adv;
   }
 
   function bonusOf(c) { return getAdv().bonus ? (c.bonus || 0) : 0; }
+
+  // Overdraft needs a max bid to go over. Substitutes fill empty spots at the end, so they need the free hand-out.
+  function optLocked(key) { return (key === 'overdraft' && !getAdv().cap) || (key === 'subs' && (getAdv().keep || isItems())); }
+  function optOn(key) { return getAdv()[key] && !optLocked(key); }
 
   function optCard(key) { return $('.opt-card[data-opt="' + key + '"]'); }
 
@@ -493,6 +553,7 @@
       var a = getAdv();
       a[key] = box.checked;
       if (key === 'cap' && !box.checked) a.overdraft = false;
+      if (key === 'words' && !box.checked) { state.settings.words = {}; applyWords(); }
       if (box.checked) {
         var pct = $('[data-setting="max_bid_pct"]');
         var times = $('[data-setting="overdraft_max"]');
@@ -513,8 +574,8 @@
     var a = getAdv();
     OPTIONS.forEach(function (key) {
       var card = optCard(key);
-      var locked = key === 'overdraft' && !a.cap;
-      var on = a[key] && !locked;
+      var locked = optLocked(key);
+      var on = optOn(key);
       var box = $('[data-opt-toggle]', card);
       box.checked = on;
       box.disabled = locked;
@@ -523,15 +584,16 @@
       $('.opt-body', card).hidden = !on;
     });
     $('#od-needs').hidden = a.cap;
+    $('#sub-needs').hidden = !a.keep;
     captainTable($('#bonus-list'), 'bonus', 'Bonus tokens');
-    captainTable($('#od-list'), 'overdraft', 'Overdraft budget');
+    captainTable($('#od-list'), 'overdraft', 'Tokens they can go over by');
   }
 
   /** One row per captain with a number box for `field`. */
   function captainTable(body, field, label) {
     CA.clear(body);
     state.captains.forEach(function (c) {
-      var input = el('input.input', { type: 'number', inputmode: 'numeric', min: 0, value: c[field] || 0, 'aria-label': label + ' for ' + (c.name || 'captain') });
+      var input = el('input.input', { type: 'number', inputmode: 'numeric', min: 0, value: c[field] || 0, 'aria-label': label + ' for ' + (c.name || T('captain')) });
       input.addEventListener('input', function () { c[field] = wholeNumber(input.value); rulesNote(); });
       body.appendChild(el('tr',
         el('td', el('span.swatch', { style: c.color ? { '--team': c.color } : null }), c.name || '(no name)'),
@@ -541,8 +603,7 @@
 
   /** How many advanced options are switched on, shown as a badge on the Advanced tab. */
   function advancedBadge() {
-    var a = getAdv();
-    var n = OPTIONS.filter(function (key) { return a[key] && !(key === 'overdraft' && !a.cap); }).length;
+    var n = OPTIONS.filter(optOn).length;
     var badge = $('#advanced-badge');
     badge.hidden = !n;
     badge.textContent = n ? n + ' on' : '';
@@ -568,14 +629,16 @@
       if (!isNaN(v)) st[input.getAttribute('data-setting')] = v;
       input.classList.toggle('bad', !inactive(input) && !(v >= Number(input.min || 1)));
     });
-    var overdraftOn = a.cap && a.overdraft;
+    var overdraftOn = optOn('overdraft');
     if (!a.cap) st.max_bid_pct = 0;
     if (!overdraftOn) st.overdraft_max = 0;
     st.overdraft_penalty = overdraftOn ? $('#overdraft-penalty').value.trim() : '';
     var subValue = $('#sub-col').value;
-    st.sub_column = a.subs && subValue !== '' ? Number(subValue) : -1;
+    st.sub_column = optOn('subs') && subValue !== '' ? Number(subValue) : -1;
     st.allow_reject = a.reject ? 1 : 0;
     st.player_list = a.pool ? 1 : 0;
+    st.free_fill = a.keep ? 0 : 1;
+    st.hold_back = a.spend ? 0 : 1;
   }
 
   /** The column most likely to hold "willing to be a substitute" answers, or -1. */
@@ -618,16 +681,26 @@
     var size = state.settings.team_size || 0;
     var pool = poolRows().length;
     var slots = teams * size;
-    var text = teams + ' teams × ' + size + ' players = ' + slots + ' slots for ' + pool + ' players. ';
-    if (pool > slots) text += (pool - slots) + ' players will not be drafted.';
-    else if (pool < slots) text += 'Teams will not fill up: ' + (slots - pool) + ' slots stay empty.';
-    else text += 'Every player gets a team.';
+    var count = function (n, word) { return CA.num(n) + ' ' + T(word + (n === 1 ? '' : 's')); };
     var start = state.settings.start_tokens || 0;
-    var perPlayer = size ? Math.floor(start / size) : 0;
-    text += ' Average budget per player: ' + CA.num(perPlayer) + ' tokens.';
+    var leftFree = state.settings.free_fill !== 0;
+    var text;
+    if (isItems()) {
+      text = count(teams, 'captain') + ' can win up to ' + count(size, 'player') + ' each (' + CA.num(slots) + ' in total), and you have ' + count(pool, 'player') + '. ';
+      text += pool > slots ? 'At least ' + count(pool - slots, 'player') + ' won\'t be sold.' : T('There\'s room for every player.');
+      text += T(leftFree ? ' Players nobody bids on are given away free at the end. If you don\'t want that, turn on Leave unsold players unsold under Advanced.'
+        : ' Players nobody bids on stay unsold.');
+    } else {
+      text = count(teams, 'team') + ' of ' + count(size, 'player') + ' make ' + count(slots, 'spot') + ', and you have ' + count(pool, 'player') + '. ';
+      if (pool > slots) text += count(pool - slots, 'player') + T(' won\'t get a team.');
+      else if (pool < slots) text += T('That\'s not enough to fill every team: ') + count(slots - pool, 'spot') + ' will stay empty.';
+      else text += T(leftFree ? 'Every player gets a team.' : 'That\'s exactly enough to fill every team.');
+      if (!leftFree) text += T(' Players nobody bids on stay undrafted.');
+      text += T(' Captains can spend about ') + count(size ? Math.floor(start / size) : 0, 'token') + T(' per player.');
+    }
     var bonuses = state.captains.filter(function (c) { return bonusOf(c) > 0; });
     if (bonuses.length) {
-      text += ' Bonus tokens: ' + bonuses.map(function (c) { return c.name + ' starts with ' + CA.num(start + bonusOf(c)); }).join(', ') + '.';
+      text += ' With bonus tokens, ' + bonuses.map(function (c) { return c.name + ' starts with ' + CA.num(start + bonusOf(c)); }).join(', ') + '.';
     }
     $('#rules-note').textContent = text;
     optionNotes();
@@ -641,22 +714,24 @@
     var capText = '';
     if (pct > 0) {
       var capFor = function (c) { return Math.max(st.min_bid || 1, Math.floor((start + bonusOf(c)) * pct / 100)); };
-      capText = 'Most one bid can be: ' + state.captains.filter(function (c) { return c.name; })
+      capText = 'Highest bid allowed: ' + state.captains.filter(function (c) { return c.name; })
         .map(function (c) { return c.name + ' ' + CA.num(capFor(c)); }).join(', ') + '.';
     }
     $('#cap-note').textContent = capText;
 
     var od = [];
     if (st.overdraft_max > 0) {
-      if (!state.captains.some(function (c) { return c.overdraft > 0; })) od.push('Give at least one captain a budget, or nobody can go over.');
-      if (!st.overdraft_penalty) od.push('Add a penalty so going over costs something.');
+      if (!state.captains.some(function (c) { return c.overdraft > 0; })) od.push(T('Enter a number for at least one captain, or nobody can go over the max bid.'));
+      if (!st.overdraft_penalty) od.push('You haven\'t written a penalty yet.');
     }
     $('#od-note').textContent = od.join(' ');
+    $('#spend-note').textContent = T('A captain who runs out of tokens can\'t bid any more, even if their team isn\'t full.' +
+      (st.free_fill !== 0 ? ' They can still get free players at the end.' : ''));
 
     var sub = st.sub_column;
     var pool = poolRows();
     $('#sub-note').textContent = typeof sub === 'number' && sub >= 0
-      ? pool.filter(function (r) { return isYes(r[sub]); }).length + ' of ' + pool.length + ' players answered yes.'
+      ? pool.filter(function (r) { return isYes(r[sub]); }).length + ' of ' + pool.length + T(' players said yes.')
       : '';
     advancedBadge();
   }
@@ -723,13 +798,13 @@
     // Starting needs every captain ready (the server checks this too).
     button.disabled = !allReady;
     button.textContent = allReady ? 'Start the auction'
-      : 'Waiting for ' + (n.total - n.ready) + ' captain' + (n.total - n.ready === 1 ? '' : 's') + ' to be ready';
+      : 'Waiting for ' + (n.total - n.ready) + T(n.total - n.ready === 1 ? ' captain' : ' captains') + ' to be ready';
     if (!n.total) { box.hidden = true; return; }
     box.hidden = false;
     box.className = 'notice small' + (allReady ? ' notice-good' : '');
     box.textContent = allReady
-      ? 'All ' + n.total + ' captains are ready. You can start.'
-      : n.ready + ' of ' + n.total + ' captains ready. Waiting for: ' + waitingNames().join(', ') + '. Each captain presses Ready on their own link. Start unlocks when everyone is ready.';
+      ? 'All ' + n.total + T(' captains are ready. You can start.')
+      : n.ready + ' of ' + n.total + T(' captains ready. Waiting for: ') + waitingNames().join(', ') + T('. Captains press Ready on their own link. You can start once everyone is ready.');
   }
 
   function waitingNames() {
@@ -770,7 +845,7 @@
     var has = !!(state.saved && state.saved.captains && state.saved.captains.length);
     quickBtn.hidden = !has;
     if (!has) card.hidden = true;
-    quickBtn.textContent = card.hidden ? 'Show captain links' : 'Hide captain links';
+    quickBtn.textContent = T(card.hidden ? 'Show captain links' : 'Hide captain links');
     quickBtn.setAttribute('aria-expanded', card.hidden ? 'false' : 'true');
     if (!card.hidden) fillLinks($('#quick-link-list'));
   }
@@ -788,13 +863,13 @@
       list.appendChild(linkRow(c.name, url, c.color, false, !!c.ready));
     });
     list.appendChild(el('div.row',
-      el('button.btn.btn-sm', { type: 'button', onclick: function () { CA.copy(all.join('\n'), 'All captain links'); } }, CA.svg(CA.icons.copy, 16), ' Copy all captain links')));
+      el('button.btn.btn-sm', { type: 'button', onclick: function () { CA.copy(all.join('\n'), T('All captain links')); } }, CA.svg(CA.icons.copy, 16), T(' Copy all captain links'))));
     // Player list shared: a read-only flyer link that is safe to post publicly.
     if (setup.flyer) {
       var flyerUrl = CA.link('flyer.php', params.id, setup.flyer);
       list.appendChild(el('div.flyer-share',
-        el('div.flyer-share-head', CA.svg(CA.icons.list, 16), el('b', 'Player list flyer'),
-          el('span.muted.small', 'View only. Safe to post publicly, for example in your Discord.')),
+        el('div.flyer-share-head', CA.svg(CA.icons.list, 16), el('b', T('Player list flyer')),
+          el('span.muted.small', 'A public page to look at only. Safe to post anywhere, like your Discord.')),
         el('div.flyer-share-row',
           el('div.url', { title: flyerUrl }, flyerUrl),
           el('a.btn.btn-sm', { href: flyerUrl, target: '_blank', rel: 'noopener' }, 'Open'),
@@ -806,7 +881,7 @@
     var button = this;
     var n = readyCounts();
     if (!n.total || n.ready < n.total) {
-      CA.toast('Waiting for: ' + waitingNames().join(', ') + '. Start unlocks when every captain is ready.', 'bad');
+      CA.toast('Waiting for: ' + waitingNames().join(', ') + T('. You can start once every captain is ready.'), 'bad');
       return;
     }
     CA.busy(button, CA.api('start', { id: params.id, key: params.key, body: {} }).then(function () {

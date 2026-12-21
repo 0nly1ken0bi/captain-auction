@@ -27,6 +27,9 @@ const CA_SETTING_LIMITS = [
     'sub_column'           => [-1, 29],
     'allow_reject'         => [0, 1],
     'player_list'          => [0, 1],
+    'item_sale'            => [0, 1],
+    'free_fill'            => [0, 1],
+    'hold_back'            => [0, 1],
 ];
 
 const CA_DEFAULT_SETTINGS = [
@@ -48,6 +51,20 @@ const CA_DEFAULT_SETTINGS = [
     'allow_reject'         => 0,
     // Lets captains browse the whole player pool (room drawer + a shareable flyer link). Off unless chosen during setup.
     'player_list'          => 0,
+    // 0 = captains building teams of players, 1 = bidders buying items. Only changes the wording and the defaults for it.
+    'item_sale'            => 0,
+    // Hand leftover players out free at the end to teams with open slots. 0 = they stay unsold.
+    'free_fill'            => 1,
+    // Hold back the minimum bid for each of a captain's other open slots. 0 = they may spend everything at once.
+    'hold_back'            => 1,
+];
+
+const CA_WORD_LENGTH = 24;
+
+/** The words shown for a player, a captain and a team, by item_sale. The organiser can replace any of them. */
+const CA_WORDS = [
+    0 => ['player' => 'player', 'players' => 'players', 'captain' => 'captain', 'captains' => 'captains', 'team' => 'team', 'teams' => 'teams'],
+    1 => ['player' => 'item', 'players' => 'items', 'captain' => 'bidder', 'captains' => 'bidders', 'team' => 'collection', 'teams' => 'collections'],
 ];
 
 const CA_PENALTY_LENGTH = 200;
@@ -104,7 +121,47 @@ function clean_settings(array $input): array
     }
     // What happens to a captain who uses an overdraft, written by the organiser (e.g. "loses a map vote").
     $settings['overdraft_penalty'] = text_limit((string) ($input['overdraft_penalty'] ?? ''), CA_PENALTY_LENGTH);
+    $settings['words'] = clean_words(is_array($input['words'] ?? null) ? $input['words'] : []);
     return $settings;
+}
+
+/** The organiser's own words. '' = use the usual one. A word with no plural gets an "s". */
+function clean_words(array $input): array
+{
+    $words = [];
+    foreach (['player', 'captain', 'team'] as $key) {
+        $one = clean_word($input[$key] ?? '');
+        $many = clean_word($input[$key . 's'] ?? '');
+        $words[$key] = $one;
+        $words[$key . 's'] = $one === '' ? '' : ($many === '' ? $one . 's' : $many);
+    }
+    return $words;
+}
+
+/** Letters, numbers, spaces, hyphens and apostrophes only. "Item" becomes "item"; "NFT" stays as typed. */
+function clean_word(mixed $value): string
+{
+    $word = is_string($value) ? text_limit($value, 200) : '';
+    $word = preg_replace('/[^\p{L}\p{N}\'’ -]+/u', '', $word) ?? '';
+    $word = trim(mb_substr(trim(preg_replace('/ +/', ' ', $word) ?? ''), 0, CA_WORD_LENGTH));
+    return preg_match('/^\p{Lu}(?!\p{Lu})/u', $word) ? mb_strtolower(mb_substr($word, 0, 1)) . mb_substr($word, 1) : $word;
+}
+
+/**
+ * A message in this auction's words: every "player", "captain" and "team" in $text becomes the word the
+ * organiser chose, then $args fill it in (as in sprintf). Names always go in $args, so they are never changed.
+ */
+function say(array $settings, string $text, string|int ...$args): string
+{
+    $words = array_filter($settings['words'], fn ($word) => $word !== '') + CA_WORDS[$settings['item_sale']];
+    if ($words != CA_WORDS[0]) {
+        $text = preg_replace_callback('/\b(?:(an?)(\s+))?(player|captain|team)(s?)\b/i', function ($m) use ($words) {
+            $word = $words[strtolower($m[3] . $m[4])];
+            $article = $m[1] === '' ? '' : $m[1][0] . (preg_match('/^[aeiou]/i', $word) ? 'n' : '') . $m[2];
+            return $article . (ctype_upper($m[3][0]) ? mb_strtoupper(mb_substr($word, 0, 1)) . mb_substr($word, 1) : $word);
+        }, $text) ?? $text;
+    }
+    return vsprintf($text, $args);
 }
 
 /** A "yes" answer in the substitute column: yes, y, yeah, true, 1, or a tick. */
@@ -274,8 +331,11 @@ function save_setup(string $auctionId, array $input): array
         $mode = ($input['mode'] ?? 'live') === 'sealed' ? 'sealed' : 'live';
         $settings = clean_settings(is_array($input['settings'] ?? null) ? $input['settings'] : []);
         $fullTeamCost = $settings['team_size'] * $settings['min_bid'];
-        if ($settings['start_tokens'] < $fullTeamCost) {
-            throw new AuctionError('Starting tokens must be at least ' . $fullTeamCost . ' (team size × minimum bid) so every captain can fill their team.');
+        if ($settings['hold_back'] && $settings['start_tokens'] < $fullTeamCost) {
+            throw new AuctionError(say($settings, 'Each captain needs at least %d starting tokens to fill a team (%d players at the minimum bid of %d). Or turn on "Let captains spend everything" under Advanced.', $fullTeamCost, $settings['team_size'], $settings['min_bid']));
+        }
+        if ($settings['start_tokens'] < $settings['min_bid']) {
+            throw new AuctionError('The starting tokens must be at least the minimum bid.');
         }
 
         // Columns
@@ -303,14 +363,15 @@ function save_setup(string $auctionId, array $input): array
             $idIndex = -1;
         }
 
-        if ($settings['sub_column'] >= count($labels) || $settings['sub_column'] === $nameIndex) {
+        // Substitutes fill empty slots at the end, so they need the free hand-out (and people, not items).
+        if ($settings['sub_column'] >= count($labels) || $settings['sub_column'] === $nameIndex || !$settings['free_fill'] || $settings['item_sale']) {
             $settings['sub_column'] = -1;
         }
 
         // Players
         $rawPlayers = is_array($input['players'] ?? null) ? $input['players'] : [];
         if (count($rawPlayers) > CA_LIMITS['players']) {
-            throw new AuctionError('An auction can hold up to ' . CA_LIMITS['players'] . ' players.');
+            throw new AuctionError(say($settings, 'An auction can hold up to %d players.', CA_LIMITS['players']));
         }
         $players = [];
         foreach ($rawPlayers as $raw) {
@@ -328,7 +389,7 @@ function save_setup(string $auctionId, array $input): array
         // Captains
         $rawCaptains = is_array($input['captains'] ?? null) ? $input['captains'] : [];
         if (count($rawCaptains) > CA_LIMITS['captains']) {
-            throw new AuctionError('An auction can have up to ' . CA_LIMITS['captains'] . ' captains.');
+            throw new AuctionError(say($settings, 'An auction can have up to %d captains.', CA_LIMITS['captains']));
         }
         $existing = [];
         foreach (db_all('SELECT * FROM ca_captains WHERE auction_id = ?', [$auctionId]) as $row) {
@@ -338,9 +399,9 @@ function save_setup(string $auctionId, array $input): array
         foreach (array_values($rawCaptains) as $position => $raw) {
             $name = text_limit((string) ($raw['name'] ?? ''), 60);
             if ($name === '') {
-                throw new AuctionError('Every captain needs a name.');
+                throw new AuctionError(say($settings, 'Every captain needs a name.'));
             }
-            $team = text_limit((string) ($raw['team'] ?? ''), 60) ?: 'Team ' . $name;
+            $team = text_limit((string) ($raw['team'] ?? ''), 60) ?: text_limit(say($settings, 'Team') . ' ' . $name, 65);
             // Extra starting tokens and an overdraft budget, set by hand for weaker captains.
             $bonus = max(0, min(CA_SETTING_LIMITS['start_tokens'][1], (int) ($raw['bonus'] ?? 0)));
             $overdraft = max(0, min(CA_SETTING_LIMITS['start_tokens'][1], (int) ($raw['overdraft'] ?? 0)));
@@ -400,15 +461,15 @@ function start_auction(string $auctionId): void
         $captainCount = (int) db_value('SELECT COUNT(*) FROM ca_captains WHERE auction_id = ?', [$auctionId]);
         $playerIds = array_map('intval', array_column(db_all('SELECT id FROM ca_players WHERE auction_id = ?', [$auctionId]), 'id'));
         if ($captainCount < 2) {
-            throw new AuctionError('Add at least two captains before starting.');
+            throw new AuctionError(say($settings, 'Add at least two captains before starting.'));
         }
         if (!$playerIds) {
-            throw new AuctionError('Upload the player list before starting.');
+            throw new AuctionError(say($settings, 'Upload the player list before starting.'));
         }
         // Every captain must press Ready first.
         $waiting = array_column(db_all('SELECT name FROM ca_captains WHERE auction_id = ? AND ready_at IS NULL ORDER BY sort_order', [$auctionId]), 'name');
         if ($waiting) {
-            throw new AuctionError('You can start once every captain is ready. Still waiting for: ' . implode(', ', $waiting) . '.');
+            throw new AuctionError(say($settings, 'You can start once every captain is ready. Still waiting for: %s.', implode(', ', $waiting)));
         }
 
         // The randomizer: a fresh, unbiased shuffle of every player.
@@ -432,7 +493,7 @@ function start_auction(string $auctionId): void
         // The all-time "auctions run" count on the home page. It never goes down.
         db_exec('INSERT INTO ca_counter (id, auctions_run) VALUES (1, 1) ON DUPLICATE KEY UPDATE auctions_run = auctions_run + 1');
         $auction['round_no'] = 1;
-        log_event($auction, 'start', ['note' => count($playerIds) . ' players, ' . $captainCount . ' captains, ' . $auction['mode'] . ' bidding']);
+        log_event($auction, 'start', ['note' => say($settings, '%d players, %d captains, %s bidding', count($playerIds), $captainCount, $auction['mode'])]);
         bump_version($auctionId);
     });
 }
@@ -473,10 +534,13 @@ function captains_with_rosters(string $auctionId): array
 
 /**
  * The most a captain may bid on one player: their tokens minus the minimum bid held back
- * for every other open slot, so they can always afford to fill their team.
+ * for every other open slot, so they can always afford to fill their team. The organiser can turn that off.
  */
 function max_bid_for(int $tokens, int $roster, array $settings): int
 {
+    if (!$settings['hold_back']) {
+        return $tokens;
+    }
     $otherOpenSlots = max(0, $settings['team_size'] - $roster - 1);
     return $tokens - $otherOpenSlots * $settings['min_bid'];
 }
@@ -682,11 +746,11 @@ function open_next_lot(array $auction): void
         $setAside = (int) db_value("SELECT COUNT(*) FROM ca_players WHERE auction_id = ? AND status = 'unsold' AND sub_ok = 1", [$auctionId]);
         if ($setAside > 0) {
             db_exec("UPDATE ca_players SET status = 'setaside', queue_pos = NULL WHERE auction_id = ? AND status = 'unsold' AND sub_ok = 1", [$auctionId]);
-            log_event($auction, 'setaside', ['note' => $setAside . ($setAside === 1 ? ' player' : ' players') . ' willing to sub set aside to fill empty slots at the end']);
+            log_event($auction, 'setaside', ['note' => say($settings, ($setAside === 1 ? '%d player' : '%d players') . ' willing to sub set aside to fill empty slots at the end', $setAside)]);
         }
         $unsoldIds = array_map('intval', array_column(db_all("SELECT id FROM ca_players WHERE auction_id = ? AND status = 'unsold'", [$auctionId]), 'id'));
         // Unsold players come round again while each round still sells someone. A round with no sales
-        // is the final pass: whoever is left is handed out free.
+        // is the final pass: whoever is left is handed out free, or stays unsold if the organiser chose that.
         if (!$unsoldIds || (int) $auction['round_sales'] === 0) {
             finish_auction($auction);
             return;
@@ -697,7 +761,7 @@ function open_next_lot(array $auction): void
         }
         db_exec('UPDATE ca_auctions SET round_no = round_no + 1, round_sales = 0 WHERE id = ?', [$auctionId]);
         $auction['round_no'] = (int) $auction['round_no'] + 1;
-        log_event($auction, 'round', ['note' => count($unsoldIds) . ' unsold players are back up']);
+        log_event($auction, 'round', ['note' => say($settings, count($unsoldIds) === 1 ? '%d unsold player is back up' : '%d unsold players are back up', count($unsoldIds))]);
         $next = db_one("SELECT * FROM ca_players WHERE auction_id = ? AND status = 'queued' ORDER BY queue_pos ASC, id ASC LIMIT 1", [$auctionId]);
     }
 
@@ -714,7 +778,7 @@ function open_next_lot(array $auction): void
     bump_version($auctionId);
 }
 
-/** Ends the auction: leftover players are handed out free to teams with open slots, fewest players first. */
+/** Ends the auction: leftover players are handed out free to teams with open slots, fewest players first (unless they stay unsold). */
 function finish_auction(array $auction): void
 {
     $auctionId = $auction['id'];
@@ -736,7 +800,7 @@ function finish_auction(array $auction): void
     }
     foreach ($leftover as $playerId) {
         usort($teams, fn ($a, $b) => [$a['roster'], $a['tiebreak']] <=> [$b['roster'], $b['tiebreak']]);
-        if ($teams && $teams[0]['roster'] < $settings['team_size']) {
+        if ($settings['free_fill'] && $teams && $teams[0]['roster'] < $settings['team_size']) {
             assign_player($auction, $playerId, $teams[0]['id'], 0, 'free');
             log_event($auction, 'free', ['player_id' => $playerId, 'captain_id' => $teams[0]['id'], 'amount' => 0]);
             $teams[0]['roster']++;
@@ -751,14 +815,21 @@ function finish_auction(array $auction): void
     bump_version($auctionId);
 }
 
-function require_open_lot(array $auction): array
+/**
+ * The lot open for bids, which must be the one the bid was made for ($lotId): a bid that arrives after the
+ * clock ran out must never count for the next player.
+ */
+function require_open_lot(array $auction, int $lotId): array
 {
     if ($auction['status'] !== 'live') {
         throw new AuctionError($auction['status'] === 'paused' ? 'The auction is paused.' : 'Bidding is not open right now.');
     }
     $lot = current_lot($auction);
-    if (!$lot || $lot['status'] !== 'open' || now_ms() >= (int) $lot['ends_at']) {
-        throw new AuctionError('Bidding on this player has closed.');
+    if (!$lot || (int) $lot['id'] !== $lotId) {
+        throw new AuctionError(say(auction_settings($auction), 'Too late: bidding on that player has closed.'));
+    }
+    if ($lot['status'] !== 'open' || now_ms() >= (int) $lot['ends_at']) {
+        throw new AuctionError(say(auction_settings($auction), 'Bidding on this player has closed.'));
     }
     return $lot;
 }
@@ -767,10 +838,10 @@ function captain_for_bid(int $captainId, array $settings): array
 {
     $captain = db_one('SELECT c.*, (SELECT COUNT(*) FROM ca_players p WHERE p.captain_id = c.id AND p.status IN ' . CA_ROSTER_STATUSES . ') AS roster FROM ca_captains c WHERE c.id = ?', [$captainId]);
     if (!$captain) {
-        throw new AuctionError('Captain not found.');
+        throw new AuctionError(say($settings, 'Captain not found.'));
     }
     if ((int) $captain['roster'] >= $settings['team_size']) {
-        throw new AuctionError('Your team is full.');
+        throw new AuctionError(say($settings, 'Your team is full.'));
     }
     return $captain;
 }
@@ -791,7 +862,7 @@ function assert_within_max_bid(int $amount, array $captain, array $settings): vo
     if ($limits['overdraft_max'] > $limits['max']) {
         throw new AuctionError('The most you can bid is ' . $limits['overdraft_max'] . ': the cap of ' . $limits['cap'] . ' plus your overdraft of ' . ($limits['overdraft_max'] - $limits['cap']) . '.');
     }
-    throw new AuctionError('The most you can bid on one player is ' . $limits['cap'] . ' (' . $settings['max_bid_pct'] . '% of your starting tokens).');
+    throw new AuctionError(say($settings, 'The most you can bid on one player is %d (%d%% of your starting tokens).', $limits['cap'], $settings['max_bid_pct']));
 }
 
 /** Tokens of a winning price that go over the cap (0 when there is no cap or the price is within it). */
@@ -802,13 +873,13 @@ function overdraft_part(int $price, array $captain, array $settings): int
 }
 
 /** Open bidding: every bid must beat the top bid by at least the increment and keeps the clock alive. */
-function place_live_bid(string $auctionId, int $captainId, int $amount): void
+function place_live_bid(string $auctionId, int $captainId, int $lotId, int $amount): void
 {
-    db_transaction(function () use ($auctionId, $captainId, $amount) {
+    db_transaction(function () use ($auctionId, $captainId, $lotId, $amount) {
         $auction = lock_auction($auctionId);
-        $lot = require_open_lot($auction);
+        $lot = require_open_lot($auction, $lotId);
         if ($lot['mode'] !== 'live') {
-            throw new AuctionError('This player is on sealed bids.');
+            throw new AuctionError(say(auction_settings($auction), 'This player is on sealed bids.'));
         }
         $settings = auction_settings($auction);
         $captain = captain_for_bid($captainId, $settings);
@@ -830,14 +901,14 @@ function place_live_bid(string $auctionId, int $captainId, int $amount): void
     });
 }
 
-/** Sealed bidding: one hidden bid (or a pass) per captain, changeable until the clock runs out. */
-function place_sealed_bid(string $auctionId, int $captainId, ?int $amount): void
+/** Sealed bidding: one hidden bid (or a pass) per captain. A new one replaces it until the clock runs out or everyone has decided. */
+function place_sealed_bid(string $auctionId, int $captainId, int $lotId, ?int $amount): void
 {
-    db_transaction(function () use ($auctionId, $captainId, $amount) {
+    db_transaction(function () use ($auctionId, $captainId, $lotId, $amount) {
         $auction = lock_auction($auctionId);
-        $lot = require_open_lot($auction);
+        $lot = require_open_lot($auction, $lotId);
         if ($lot['mode'] !== 'sealed') {
-            throw new AuctionError('This player is on open bidding.');
+            throw new AuctionError(say(auction_settings($auction), 'This player is on open bidding.'));
         }
         $settings = auction_settings($auction);
         $captain = captain_for_bid($captainId, $settings);
@@ -859,8 +930,8 @@ function place_sealed_bid(string $auctionId, int $captainId, ?int $amount): void
         } else {
             db_insert('INSERT INTO ca_bids (auction_id, lot_id, captain_id, amount, created_at) VALUES (?,?,?,?,?)', [$auctionId, (int) $lot['id'], $captainId, $amount, $now]);
         }
-        // The feed shows that a captain has decided, never the amount, until the reveal.
-        log_event($auction, $amount === null ? 'pass' : 'sealed', ['lot_id' => (int) $lot['id'], 'player_id' => (int) $lot['player_id'], 'captain_id' => $captainId]);
+        // The amount is kept for the organiser's log only; event_amount() strips it for everyone else.
+        log_event($auction, $amount === null ? 'pass' : 'sealed', ['lot_id' => (int) $lot['id'], 'player_id' => (int) $lot['player_id'], 'captain_id' => $captainId, 'amount' => $amount]);
 
         // Everyone who can bid has decided: reveal now instead of waiting out the clock.
         $eligible = eligible_captain_ids($auctionId, $settings);
@@ -912,14 +983,14 @@ function organiser_control(string $auctionId, string $operation): void
 
             case 'sell':
                 if (!$lotOpen) {
-                    throw new AuctionError('No player is up for bidding right now.');
+                    throw new AuctionError(say($settings, 'No player is up for bidding right now.'));
                 }
                 resolve_lot($auction, $lot);
                 return;
 
             case 'skip':
                 if (!$lotOpen) {
-                    throw new AuctionError('No player is up for bidding right now.');
+                    throw new AuctionError(say($settings, 'No player is up for bidding right now.'));
                 }
                 $lastPosition = (int) db_value("SELECT COALESCE(MAX(queue_pos), 0) FROM ca_players WHERE auction_id = ? AND status = 'queued'", [$auctionId]);
                 db_exec("UPDATE ca_players SET status = 'queued', queue_pos = ? WHERE id = ?", [$lastPosition + 1, (int) $lot['player_id']]);
@@ -1031,6 +1102,15 @@ function lot_fields(array $columns, array $cells, bool $isOrganiser): array
         return $fields;
     }
     return array_values(array_filter($fields, fn ($field) => !is_contact_label((string) $field[0])));
+}
+
+/** The tokens on a log entry. Sealed bid amounts, including ones a captain later changed, only ever go to the organiser. */
+function event_amount(array $event, bool $isOrganiser): ?int
+{
+    if ($event['amount'] === null || ($event['type'] === 'sealed' && !$isOrganiser)) {
+        return null;
+    }
+    return (int) $event['amount'];
 }
 
 /** The live state of an auction for one viewer. Returns ['changed' => false] when nothing moved since $sinceVersion. */
@@ -1159,7 +1239,7 @@ function auction_state(string $auctionId, array $access, int $sinceVersion = 0):
         'round'   => (int) $event['round_no'],
         'player'  => $event['player_id'] === null ? null : ($playerNames[(int) $event['player_id']] ?? null),
         'captain' => $event['captain_id'] === null ? null : (int) $event['captain_id'],
-        'amount'  => $event['amount'] === null ? null : (int) $event['amount'],
+        'amount'  => event_amount($event, $isOrganiser),
         'note'    => $event['note'],
     ], db_all("SELECT * FROM ca_events WHERE auction_id = ? AND type NOT IN ('lot','reveal') ORDER BY id DESC LIMIT 40", [$auctionId]));
 
@@ -1219,7 +1299,7 @@ function player_pool(string $auctionId, array $access): array
     }
     $settings = auction_settings($auction);
     if (!$settings['player_list'] && $access['role'] !== 'organiser') {
-        throw new AuctionError('The organiser has not shared the player list for this auction.');
+        throw new AuctionError(say($settings, 'The organiser has not shared the player list for this auction.'));
     }
     $columns = auction_columns($auction);
 
@@ -1279,6 +1359,8 @@ function player_pool(string $auctionId, array $access): array
         'status'   => $auction['status'],
         'mode'     => $auction['mode'],
         'team_size' => $settings['team_size'],
+        'item_sale' => $settings['item_sale'],
+        'words'    => $settings['words'],
         'shared'   => (bool) $settings['player_list'],
         'id_label' => $columns['id_index'] >= 0 ? ($columns['labels'][$columns['id_index']] ?? '') : '',
         'captains' => $captains,
@@ -1306,8 +1388,9 @@ function set_captain_stars(string $auctionId, int $captainId, array $names): arr
     if (!$auction) {
         throw new AuctionError('This auction does not exist.');
     }
-    if (!auction_settings($auction)['player_list']) {
-        throw new AuctionError('The organiser has not shared the player list for this auction.');
+    $settings = auction_settings($auction);
+    if (!$settings['player_list']) {
+        throw new AuctionError(say($settings, 'The organiser has not shared the player list for this auction.'));
     }
     if ($auction['status'] === 'finished') {
         throw new AuctionError('The auction has finished.');
@@ -1356,7 +1439,7 @@ function auction_history(string $auctionId, array $access): array
         'sub_ok'   => (bool) $row['sub_ok'],
     ], db_all('SELECT * FROM ca_players WHERE auction_id = ? ORDER BY sort_order, id', [$auctionId]));
 
-    // Bids on a sealed lot that is still open stay hidden.
+    $isOrganiser = $access['role'] === 'organiser';
     $events = array_map(fn ($row) => [
         'id'      => (int) $row['id'],
         'at'      => (int) $row['at_ms'],
@@ -1365,7 +1448,7 @@ function auction_history(string $auctionId, array $access): array
         'lot'     => $row['lot_id'] === null ? null : (int) $row['lot_id'],
         'player'  => $row['player_id'] === null ? null : (int) $row['player_id'],
         'captain' => $row['captain_id'] === null ? null : (int) $row['captain_id'],
-        'amount'  => $row['amount'] === null ? null : (int) $row['amount'],
+        'amount'  => event_amount($row, $isOrganiser),
         'note'    => $row['note'],
     ], db_all('SELECT * FROM ca_events WHERE auction_id = ? ORDER BY id', [$auctionId]));
 
@@ -1391,10 +1474,11 @@ function auction_history(string $auctionId, array $access): array
 
 function auction_summary(string $auctionId, array $access): array
 {
-    $auction = db_one('SELECT id, title, status, mode, created_at, started_at, finished_at, updated_at FROM ca_auctions WHERE id = ?', [$auctionId]);
+    $auction = db_one('SELECT id, title, status, mode, settings, created_at, started_at, finished_at, updated_at FROM ca_auctions WHERE id = ?', [$auctionId]);
     if (!$auction) {
         throw new AuctionError('This auction does not exist.');
     }
+    $settings = auction_settings($auction);
     return [
         'id'          => $auction['id'],
         'title'       => $auction['title'],
@@ -1408,6 +1492,8 @@ function auction_summary(string $auctionId, array $access): array
         'role'        => $access['role'],
         'captain'     => $access['captain_id'] === null ? null : db_value('SELECT name FROM ca_captains WHERE id = ?', [$access['captain_id']]),
         'delete_at'   => auction_delete_at($auction),
+        'item_sale'   => $settings['item_sale'],
+        'words'       => $settings['words'],
     ];
 }
 

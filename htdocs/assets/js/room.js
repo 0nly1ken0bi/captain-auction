@@ -13,7 +13,10 @@
   var rosterCounts = {};
   var bidding = false;
   var pinRestored = false;
-  var maxArmed = { key: '', until: 0 }; // the Max bid button's first tap, kept across bid-card redraws
+  var bidDraft = { lot: null, value: '' }; // the amount in the bid box, kept across bid-card redraws
+  var armed = null;          // the bid button waiting for its second tap ({ key, at, until }), kept across bid-card redraws
+  var CONFIRM_MS = 3000;     // how long that button waits
+  var DOUBLE_CLICK_MS = 300; // a second tap this fast is a double-click, not a confirmation
 
   function fail(message) {
     var box = $('#load-error');
@@ -190,6 +193,8 @@
 
   // ------------------------------------------------------------ helpers
 
+  var T = CA.T;   // the page's own text in this auction's words (never names)
+
   function captain(id) {
     if (!S || id === null || id === undefined) return null;
     for (var i = 0; i < S.captains.length; i++) if (S.captains[i].id === id) return S.captains[i];
@@ -226,6 +231,7 @@
     var first = S === null;
     S = data;
     version = data.version;
+    CA.setWords(settings());
 
     if (S.auction.status === 'setup' && isOrganiser()) {
       location.replace(CA.link('setup.php', params.id, params.key));
@@ -281,7 +287,7 @@
     if (settings().player_list && !pickShown()) {
       actions.appendChild(el('button.btn.btn-sm.btn-players', {
         type: 'button', 'aria-controls': 'pool-drawer', 'aria-expanded': poolOpen ? 'true' : 'false', onclick: function () { openPool(true); }
-      }, CA.svg(CA.icons.list, 16), ' Players'));
+      }, CA.svg(CA.icons.list, 16), T(' Players')));
     } else if (poolOpen) {
       openPool(false);
     }
@@ -291,7 +297,7 @@
       actions.appendChild(el('span.pill.pill-warn', 'Organiser'));
       var open = !$('#links-card').hidden;
       actions.appendChild(el('button.btn.btn-sm', { type: 'button', 'aria-expanded': open ? 'true' : 'false', 'aria-controls': 'links-card', onclick: toggleLinks },
-        CA.svg(CA.icons.copy, 16), open ? ' Hide captain links' : ' Show captain links'));
+        CA.svg(CA.icons.copy, 16), T(open ? ' Hide captain links' : ' Show captain links')));
     }
   }
 
@@ -318,7 +324,7 @@
     });
     if (all.length > 1) {
       list.appendChild(el('div.row',
-        el('button.btn.btn-sm', { type: 'button', onclick: function () { CA.copy(all.join('\n'), 'All captain links'); } }, CA.svg(CA.icons.copy, 16), ' Copy all captain links')));
+        el('button.btn.btn-sm', { type: 'button', onclick: function () { CA.copy(all.join('\n'), T('All captain links')); } }, CA.svg(CA.icons.copy, 16), T(' Copy all captain links'))));
     }
   }
 
@@ -380,7 +386,7 @@
     document.body.classList.toggle('drawer-pinned', pinned);
     var pin = $('#pool-pin');
     pin.setAttribute('aria-pressed', poolPinned ? 'true' : 'false');
-    pin.setAttribute('aria-label', poolPinned ? 'Unpin the player list' : 'Pin the player list open');
+    pin.setAttribute('aria-label', T(poolPinned ? 'Unpin the player list' : 'Pin the player list open'));
     pin.title = poolPinned ? 'Pinned: the list stays open while you bid. Press to unpin.' : 'Pin open: the list stays beside the auction while you bid';
   }
 
@@ -432,7 +438,7 @@
   function renderPool() {
     var opened = CA.Pool.openNames($('#pool-list'));
     var list = CA.clear($('#pool-list'));
-    if (!pool) { list.appendChild(el('p.empty', 'Loading players...')); return; }
+    if (!pool) { list.appendChild(el('p.empty', T('Loading players...'))); return; }
     $('#pool-title').textContent = pool.title;
     // Captains see only the players they starred before the start; the organiser sees everyone.
     var mine = me();
@@ -440,16 +446,16 @@
     // Plus the captain's own drafted players, starred or not: that is where they find their Discord and other details.
     var view = mine ? { players: pool.players.filter(function (p) { return starred[p.name] || p.captain === mine.id; }), captains: pool.captains } : pool;
     var counts = CA.Pool.counts(view);
-    $('#pool-eyebrow').textContent = mine ? '★ Your starred players' : 'Player pool';
+    $('#pool-eyebrow').textContent = T(mine ? '★ Your starred players' : 'Player pool');
     var starCount = mine ? view.players.filter(function (p) { return starred[p.name]; }).length : 0;
     $('#pool-counts').textContent = mine
-      ? starCount + ' starred · ' + counts.available + ' still available · ' + counts.drafted + ' drafted'
-      : counts.total + ' players · ' + counts.available + ' available · ' + counts.drafted + ' drafted';
+      ? starCount + ' starred · ' + counts.available + ' still available · ' + counts.drafted + T(' drafted')
+      : counts.total + T(' players · ') + counts.available + ' available · ' + counts.drafted + T(' drafted');
     $$('#pool-filter [data-filter]').forEach(function (b) {
       var f = b.getAttribute('data-filter');
       b.setAttribute('aria-pressed', f === poolFilter ? 'true' : 'false');
       var n = f === 'available' ? counts.available : f === 'drafted' ? counts.drafted : counts.total;
-      b.textContent = b.textContent.replace(/\s*\(\d+\)$/, '') + ' (' + n + ')';
+      b.textContent = CA.Pool.filterText(f, n);
     });
     var shown = CA.Pool.filter(view, $('#pool-search').value, poolFilter);
     var caps = CA.Pool.captainsById(pool);
@@ -463,13 +469,13 @@
       var emptyText = mine && !view.players.length ? 'You did not star any players before the auction started. Stars are picked on your captain link before the start.'
         : $('#pool-search').value.trim() ? 'No players match that search.'
         : poolFilter === 'drafted' ? 'None of these players have been drafted yet.' : 'No players left here.';
-      list.appendChild(el('p.empty', emptyText));
+      list.appendChild(el('p.empty', T(emptyText)));
     }
     if (poolFilter === 'available' && view.players.length && S && S.auction.status !== 'finished') {
-      list.appendChild(el('p.tiny.muted.center.pool-hint', 'Listed A to Z. The order players come up in stays random.'));
+      list.appendChild(el('p.tiny.muted.center.pool-hint', T('Listed A to Z. The order players come up in stays random.')));
     }
     if (mine && view.players.length) {
-      list.appendChild(el('p.tiny.muted.center.pool-hint', 'Tap a player for their details. Discord and other contact details unlock for the players you draft.'));
+      list.appendChild(el('p.tiny.muted.center.pool-hint', T('Tap a player for their details. Discord and other contact details unlock for the players you draft.')));
     }
     var url = CA.Pool.flyerUrl(params.id, pool.flyer);
     $('#pool-foot').hidden = !url;
@@ -490,7 +496,7 @@
     if (card.hidden) return;
     var list = $('#pick-list');
     if (!pool) {
-      if (!list.firstChild) list.appendChild(el('p.empty', 'Loading players...'));
+      if (!list.firstChild) list.appendChild(el('p.empty', T('Loading players...')));
       refreshPool(false);
       return;
     }
@@ -500,7 +506,7 @@
     $$('#pick-filter [data-filter]').forEach(function (b) {
       var f = b.getAttribute('data-filter');
       b.setAttribute('aria-pressed', f === pickFilter ? 'true' : 'false');
-      b.textContent = b.textContent.replace(/\s*\(\d+\)$/, '') + ' (' + (f === 'starred' ? starCount : pool.players.length) + ')';
+      b.textContent = CA.Pool.filterText(f, f === 'starred' ? starCount : pool.players.length);
     });
     CA.clear(list);
     var caps = CA.Pool.captainsById(pool);
@@ -509,7 +515,7 @@
       list.appendChild(CA.Pool.card(pool, p, { captains: caps, starred: !!starred[p.name], onStar: toggleStar }));
     });
     if (!shown.length) {
-      list.appendChild(el('p.empty', $('#pick-search').value.trim() ? 'No players match that search.' : 'No starred players yet. Tap ☆ next to a name.'));
+      list.appendChild(el('p.empty', $('#pick-search').value.trim() ? T('No players match that search.') : T('No starred players yet. Tap ☆ next to a name.')));
     }
   }
 
@@ -562,7 +568,9 @@
   $$('#org-bar [data-op]').forEach(function (button) {
     button.addEventListener('click', function () {
       var op = button.getAttribute('data-op');
-      if (CONFIRM[op] && !window.confirm(CONFIRM[op])) return;
+      var question = op === 'finish' && !settings().free_fill
+        ? 'Finish the auction now? Players still waiting stay unsold. This cannot be undone.' : CONFIRM[op];
+      if (question && !window.confirm(T(question))) return;
       CA.busy(button, CA.api('control', { id: params.id, key: params.key, body: { op: op } }).then(function (data) {
         apply(data);
         schedule();
@@ -606,7 +614,7 @@
         }, me0.ready ? 'Not ready after all' : "I'm ready"));
         box.appendChild(el('p.small.muted.mt-3', me0.ready ? 'The organiser can see you are ready.' : 'Press this so the organiser knows you are here and ready to start.'));
       }
-      box.appendChild(el('p.small.mt-3', readyCount + ' of ' + S.captains.length + ' captains ready'));
+      box.appendChild(el('p.small.mt-3', readyCount + ' of ' + S.captains.length + T(' captains ready')));
       box.appendChild(el('div.sealed-status', S.captains.map(function (c) {
         var chip = el('span.sealed-chip', { style: teamStyle(c) }, el('i'), c.name);
         if (c.ready) chip.classList.add('done');
@@ -618,8 +626,8 @@
 
     if (lot && lot.status === 'open') {
       var info = el('div',
-        el('div.player-lot', 'Player ' + lot.no + (S.auction.round > 1 ? ' · Round ' + S.auction.round : '')),
-        el('h2.player-name', lot.player.name, el('span.lot-star#lot-star', { hidden: true, title: 'You starred this player before the start' }, '★ On your list')),
+        el('div.player-lot', T('Player ') + lot.no + (S.auction.round > 1 ? ' · Round ' + S.auction.round : '')),
+        el('h2.player-name', lot.player.name, el('span.lot-star#lot-star', { hidden: true, title: T('You starred this player before the start') }, '★ On your list')),
         lot.player.fields.length ? el('dl.player-fields', lot.player.fields.map(function (f) {
           return el('div.player-field', el('dt', f[0]), el('dd', f[1]));
         })) : null);
@@ -661,8 +669,8 @@
     else if (!lot) { waitingTitle = 'Get ready'; sub = 'Players come up in a random order. ' + S.counts.total + ' players in the pool.'; }
     stage.appendChild(el('div.waiting',
       el('p.eyebrow', status === 'paused' ? 'On hold' : 'Up next'),
-      el('h2', waitingTitle),
-      el('p', sub),
+      el('h2', T(waitingTitle)),
+      el('p', T(sub)),
       status === 'paused' ? null : el('div.big-count#next-count', '')));
     tick();
   }
@@ -678,7 +686,7 @@
     if (badge) badge.hidden = !hit;
     if (hit && starToastFor !== lot.id) {
       starToastFor = lot.id;
-      CA.toast('★ ' + lot.player.name + ', one of your starred players, is up now', 'good');
+      CA.toast('★ ' + lot.player.name + T(', one of your starred players, is up now'), 'good');
     }
   }
 
@@ -724,19 +732,20 @@
     var full = mine.roster.length >= st.team_size;
     // Keep what the captain is typing if the card is re-rendered by a poll.
     var typing = $('#bid-amount', card);
-    var typed = typing && document.activeElement === typing ? typing.value : null;
+    var hadFocus = !!typing && document.activeElement === typing;
+    if (bidDraft.lot !== lot.id) bidDraft = { lot: lot.id, value: '' };
     CA.clear(card);
     card.hidden = false;
 
     // Title, then the numbers that matter as chips that wrap cleanly on a phone.
     var facts = el('div.bid-facts',
       el('span.bid-fact', 'You have ', el('b', CA.num(mine.tokens))),
-      el('span.bid-fact', el('b', mine.roster.length + '/' + st.team_size), ' players'));
+      el('span.bid-fact', el('b', mine.roster.length + '/' + st.team_size), T(' players')));
     card.appendChild(el('h2.section-title', lot.mode === 'sealed' ? 'Your sealed bid' : 'Place a bid'));
     card.appendChild(facts);
 
     if (full) {
-      card.appendChild(el('p.muted', 'Your team is full. Sit back and watch the rest of the draft.'));
+      card.appendChild(el('p.muted', T('Your team is full. Sit back and watch the rest of the draft.')));
       return;
     }
 
@@ -747,7 +756,7 @@
     var reserveMax = typeof mine.reserve_max === 'number' ? mine.reserve_max : normal;
     var reserve = mine.tokens - reserveMax;
     if (cap < st.min_bid) {
-      card.appendChild(el('p.muted', 'You don\'t have enough tokens left to bid. Any open slots will be filled with free players at the end.'));
+      card.appendChild(el('p.muted', 'You don\'t have enough tokens left to bid.' + (st.free_fill ? T(' Any open slots will be filled with free players at the end.') : '')));
       return;
     }
     if (mine.cap !== null && mine.cap !== undefined && normal < reserveMax) {
@@ -763,71 +772,149 @@
     var status = el('div.bid-status#bid-status');
     var input = el('input.input.input-lg#bid-amount', { type: 'number', inputmode: 'numeric', min: st.min_bid, max: cap, step: 1, 'aria-label': 'Bid amount' });
 
-    // One tap to bid the most the rules allow (the organiser's % cap and the tokens kept back for the other
-    // open slots, worked out by the server). It never uses an overdraft. First tap arms it, second tap bids.
-    function maxButton(blocked, fire) {
-      var label = 'Max bid · ' + CA.num(normal);
-      var armedKey = lot.id + ':' + normal;
-      var button = el('button.btn.btn-max', {
-        type: 'button', disabled: blocked || bidding,
-        title: 'The most you can bid on this player under the organiser\'s rules, with tokens kept back for your other open slots. No overdraft.',
-        onclick: function () {
-          if (maxArmed.key === armedKey && Date.now() < maxArmed.until) {
-            maxArmed = { key: '', until: 0 };
-            fire(normal);
-            return;
+    input.value = bidDraft.value;
+    input.addEventListener('input', function () { bidDraft.value = input.value; disarm(); });
+
+    // Step buttons: change the amount in the box, nothing is sent until Place bid. An empty box counts from `from`.
+    // Steps stay between the lowest allowed bid and the max bid; only typing can go into an overdraft.
+    function stepButtons(from, lowest, blocked) {
+      return el('div.bid-steps', { role: 'group', 'aria-label': 'Change the amount' }, [-100, -50, -10, 10, 50, 100].map(function (delta) {
+        var size = Math.abs(delta);
+        return el('button.btn.bid-step' + (delta > 0 ? '.bid-step-up' : ''), {
+          type: 'button', disabled: blocked,
+          'aria-label': (delta > 0 ? 'Add ' : 'Take off ') + size,
+          onclick: function () {
+            var now = parseInt(input.value, 10);
+            if (isNaN(now)) now = from;
+            input.value = String(Math.max(lowest, Math.min(now + delta, Math.max(normal, now))));
+            bidDraft.value = input.value;
+            disarm();
           }
-          maxArmed = { key: armedKey, until: Date.now() + 3000 };
-          show(true);
-          setTimeout(function () { if (button.isConnected && Date.now() >= maxArmed.until) show(false); }, 3050);
+        }, (delta > 0 ? '+' : '\u2212') + size);
+      }));
+    }
+
+    // Bids that are easy to regret need a second tap on the same button within 3 seconds: Max bid, lowering
+    // your own sealed bid, passing once you have one, and going into an overdraft. The clock
+    // stays in view and nothing is sent without it.
+    var myBid = typeof lot.my_bid === 'number' ? lot.my_bid : null;
+    var lowest = lot.mode === 'live' && lot.top_bid !== null ? lot.top_bid + st.increment : st.min_bid;
+    var faces = [];
+    var overdraftNote = false;
+    var baseStatus = ['', ''];
+
+    /** What the second tap confirms, or '' if the bid can go straight out (the server explains one it won't take). */
+    function question(amount) {
+      if (amount === null) return myBid === null ? '' : 'Tap again to pass and cancel your bid of ' + CA.num(myBid);
+      if (!(amount >= lowest) || amount > cap) return '';
+      if (myBid !== null && amount < myBid) return 'Tap again to replace ' + CA.num(myBid) + ' with ' + CA.num(amount);
+      if (amount > normal) return 'Tap again to bid ' + CA.num(amount) + ' (overdraft)';
+      return '';
+    }
+
+    /** A bid button. `amountOf` gives the amount it sends (null = pass). */
+    function bidButton(slot, spec, attrs, label, amountOf, alwaysAsk) {
+      attrs.type = 'button';
+      attrs.onclick = press;
+      var button = el('button.btn' + spec, attrs, label);
+      function ask() {
+        var amount = amountOf();
+        return question(amount) || (alwaysAsk ? 'Tap again to bid ' + CA.num(amount) : '');
+      }
+      function isArmed(text) {
+        return !!text && !button.disabled && !!armed && armed.key === lot.id + ':' + slot + ':' + text && Date.now() < armed.until;
+      }
+      function press() {
+        if (button.disabled || bidding) return;
+        var text = ask();
+        if (text && !isArmed(text)) {
+          armed = { key: lot.id + ':' + slot + ':' + text, at: Date.now(), until: Date.now() + CONFIRM_MS };
+          refreshButtons();
+          setTimeout(refreshButtons, CONFIRM_MS + 20);
+          return;
         }
-      }, label);
-      function show(on) {
+        if (text && Date.now() - armed.at < DOUBLE_CLICK_MS) return;
+        var amount = amountOf();
+        disarm();
+        if (lot.mode === 'live') placeBid(lot.id, amount); else placeSealed(lot.id, amount, amount === null);
+      }
+      faces.push(function () {
+        var text = ask();
+        var on = isArmed(text);
         button.classList.toggle('armed', on);
-        button.textContent = on ? 'Tap again to bid ' + CA.num(normal) : label;
-      }
-      // Still armed from before this redraw (a poll can rebuild the card mid-tap).
-      if (!blocked && maxArmed.key === armedKey && Date.now() < maxArmed.until) {
-        show(true);
-        setTimeout(function () { if (button.isConnected) show(false); }, maxArmed.until - Date.now() + 20);
-      }
+        button.textContent = on ? text : label;
+        return on ? amountOf() : 0;
+      });
+      button.press = press;
       return button;
     }
 
+    function refreshButtons() {
+      var amount = faces.reduce(function (sum, face) { return sum + face(); }, 0); // only one can be armed
+      if (amount > normal) {
+        var over = CA.num(amount - (mine.cap || 0));
+        overdraftNote = true;
+        setStatus('This goes ' + over + ' over your max bid. If you win, it uses one of your overdrafts and ' + over + ' of your ' +
+          CA.num(mine.overdraft_left) + ' overdraft tokens.' + (st.overdraft_penalty ? ' Penalty: ' + st.overdraft_penalty : ''), 'warn');
+      } else if (overdraftNote) {
+        overdraftNote = false;
+        setStatus(baseStatus[0], baseStatus[1]);
+      }
+    }
+
+    function disarm() { armed = null; refreshButtons(); }
+    function typedAmount() { return parseInt(input.value, 10); }
+
+    // One button for the most the rules allow (the organiser's % cap and the tokens kept back for the other
+    // open slots, worked out by the server). It never uses an overdraft.
+    function maxButton(blocked) {
+      return bidButton('max', '.btn-max', {
+        disabled: blocked || bidding,
+        title: CA.T('The most the organiser\'s rules let you bid on this player. It never uses an overdraft.')
+      }, 'Max bid · ' + CA.num(normal), function () { return normal; }, true);
+    }
+
+    var placeButton;
     if (lot.mode === 'live') {
       var holding = lot.top_captain === mine.id;
-      var required = lot.top_bid === null ? st.min_bid : lot.top_bid + st.increment;
-      var quick = [required, required + st.increment, required + st.increment * 4];
+      placeButton = bidButton('custom', '.btn-lg', { disabled: holding || bidding }, 'Place bid', typedAmount);
       card.appendChild(el('div.bid-panel',
-        el('div.bid-quick', quick.map(function (amount, i) {
-          return el('button.btn' + (i === 0 ? '.btn-primary' : ''), {
-            type: 'button', disabled: holding || amount > cap || bidding,
-            title: amount > normal && amount <= cap ? 'Goes over your cap: uses an overdraft if you win' : '',
-            onclick: function () { placeBid(amount); }
-          }, CA.num(amount) + (amount > normal && amount <= cap ? ' (overdraft)' : ''));
+        el('div.bid-quick', [lowest, lowest + st.increment, lowest + st.increment * 4].map(function (amount, i) {
+          var over = amount > normal && amount <= cap;
+          return bidButton('quick' + i, i === 0 ? '.btn-primary' : '', {
+            disabled: holding || amount > cap || bidding,
+            title: over ? 'Goes over your max bid: uses an overdraft if you win' : ''
+          }, CA.num(amount) + (over ? ' (overdraft)' : ''), function () { return amount; });
         })),
-        maxButton(holding || normal < required, placeBid),
-        el('div.bid-custom', input, el('button.btn.btn-lg', { type: 'button', disabled: holding || bidding, onclick: function () { placeBid(parseInt(input.value, 10)); } }, 'Bid')),
+        maxButton(holding || normal < lowest),
+        stepButtons(lot.top_bid || 0, lowest, holding || normal < lowest),
+        el('div.bid-custom', input, placeButton),
         status));
-      input.placeholder = required > cap ? 'Not enough tokens' : 'Custom (' + CA.num(required) + ' to ' + CA.num(cap) + ')';
-      if (holding) setStatus('You hold the top bid.', 'good');
-      else if (required > cap) setStatus('The next bid (' + CA.num(required) + ') is more than you can spend on this player.', 'bad');
-      input.addEventListener('keydown', function (e) { if (e.key === 'Enter') placeBid(parseInt(input.value, 10)); });
+      input.placeholder = lowest > cap ? 'Not enough tokens' : CA.num(lowest) + ' to ' + CA.num(cap);
+      if (holding) baseStatus = ['You hold the top bid.', 'good'];
+      else if (lowest > cap) baseStatus = ['The next bid (' + CA.num(lowest) + ') is more than you can spend on this player.', 'bad'];
     } else {
       var passed = lot.my_passed;
-      var myBid = lot.my_bid;
-      input.placeholder = 'Amount (' + CA.num(st.min_bid) + ' to ' + CA.num(cap) + ')';
+      input.placeholder = CA.num(lowest) + ' to ' + CA.num(cap);
+      placeButton = bidButton('custom', '.btn-primary.btn-lg', { disabled: bidding }, 'Place bid', typedAmount);
       card.appendChild(el('div.bid-panel',
-        el('div.bid-custom', input, el('button.btn.btn-primary.btn-lg', { type: 'button', disabled: bidding, onclick: function () { placeSealed(parseInt(input.value, 10), false); } }, myBid !== null && myBid !== undefined ? 'Change bid' : 'Bid')),
-        maxButton(myBid === normal || normal < st.min_bid, function (amount) { placeSealed(amount, false); }),
-        el('button.btn.btn-ghost', { type: 'button', disabled: bidding || passed, onclick: function () { placeSealed(null, true); } }, passed ? 'You passed' : 'Pass on this player'),
+        stepButtons(myBid || 0, lowest, normal < lowest),
+        el('div.bid-custom', input, placeButton),
+        maxButton(myBid === normal || normal < lowest),
+        bidButton('pass', '.btn-pass', { disabled: bidding || passed }, passed ? 'You passed' : T('Pass on this player'), function () { return null; }),
         status));
-      if (myBid !== null && myBid !== undefined) setStatus('Your hidden bid: ' + CA.num(myBid) + ' tokens. You can change it until the clock runs out.', 'good');
-      else if (passed) setStatus('You passed. You can still bid until the clock runs out.', '');
-      else setStatus('Nobody sees your amount until the reveal. Highest bid wins; a tie goes to whoever bid first.', '');
-      input.addEventListener('keydown', function (e) { if (e.key === 'Enter') placeSealed(parseInt(input.value, 10), false); });
+      if (myBid !== null) baseStatus = ['Your hidden bid: ' + CA.num(myBid) + T(' tokens. Place another to replace it until the clock runs out or every captain has decided.'), 'good'];
+      else if (passed) baseStatus = [T('You passed. You can still bid until the clock runs out or every captain has decided.'), ''];
+      else baseStatus = ['Only the organiser can see your amount before the reveal. Highest bid wins; a tie goes to whoever bid first.', ''];
     }
-    if (typed !== null) { input.value = typed; input.focus(); }
+    input.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.repeat) placeButton.press(); });
+    setStatus(baseStatus[0], baseStatus[1]);
+    // Still waiting for the second tap from before this redraw (a poll can rebuild the card in between).
+    if (armed && Date.now() < armed.until) {
+      refreshButtons();
+      setTimeout(refreshButtons, armed.until - Date.now() + 20);
+    }
+    if (hadFocus) input.focus();
 
     function setStatus(text, kind) { status.textContent = text; status.className = 'bid-status' + (kind ? ' ' + kind : ''); }
   }
@@ -851,22 +938,13 @@
     CA.toast(message, 'bad');
   }
 
-  /** Bids over the cap use an overdraft if they win: make the captain confirm and show the penalty. */
-  function overdraftOk(amount) {
-    var mine = me();
-    if (!mine || typeof mine.max_bid !== 'number' || amount <= mine.max_bid || amount > (mine.overdraft_max || 0)) return true;
-    var st = settings();
-    return window.confirm('This bid is over your cap of ' + CA.num(mine.max_bid) + '. If you win, it uses one of your overdrafts (' +
-      CA.num(amount - (mine.cap || 0)) + ' of your ' + CA.num(mine.overdraft_left) + ' overdraft tokens).' +
-      (st.overdraft_penalty ? '\n\nPenalty: ' + st.overdraft_penalty : '') + '\n\nBid anyway?');
-  }
-
-  function placeBid(amount) {
+  // Every bid names the player (lot) it is for, so one that arrives late can't count for the next player.
+  function placeBid(lotId, amount) {
     if (!(amount > 0)) { bidError('Enter a whole number of tokens.'); return; }
-    if (!overdraftOk(amount)) return;
     bidding = true;
-    CA.api('bid', { id: params.id, key: params.key, body: { amount: amount } }).then(function (data) {
+    CA.api('bid', { id: params.id, key: params.key, body: { lot: lotId, amount: amount } }).then(function (data) {
       bidding = false;
+      bidDraft.value = '';
       apply(data);
       schedule();
     }).catch(function (error) {
@@ -876,12 +954,12 @@
     });
   }
 
-  function placeSealed(amount, pass) {
+  function placeSealed(lotId, amount, pass) {
     if (!pass && !(amount > 0)) { bidError('Enter a whole number of tokens.'); return; }
-    if (!pass && !overdraftOk(amount)) return;
     bidding = true;
-    CA.api('sealed', { id: params.id, key: params.key, body: pass ? { pass: true } : { amount: amount } }).then(function (data) {
+    CA.api('sealed', { id: params.id, key: params.key, body: pass ? { lot: lotId, pass: true } : { lot: lotId, amount: amount } }).then(function (data) {
       bidding = false;
+      bidDraft.value = '';
       CA.toast(pass ? 'You passed' : 'Sealed bid saved', 'good');
       apply(data);
       schedule();
@@ -906,7 +984,10 @@
         if (live && rosterCounts[c.id] !== undefined && c.roster.length > rosterCounts[c.id] && p === c.roster[c.roster.length - 1]) item.classList.add('fresh');
         list.appendChild(item);
       });
-      for (var i = c.roster.length; i < st.team_size; i++) list.appendChild(el('li.slot', el('span', 'Open slot')));
+      // Bidders buying items may have room for dozens, so they get one line instead of a row for each.
+      if (!st.item_sale) for (var i = c.roster.length; i < st.team_size; i++) list.appendChild(el('li.slot', el('span', 'Open slot')));
+      else if (live && c.roster.length < st.team_size) list.appendChild(el('li.slot', el('span', 'Room for ' + (st.team_size - c.roster.length) + ' more')));
+      else if (!c.roster.length) list.appendChild(el('li.slot', el('span', T('No players'))));
       rosterCounts[c.id] = c.roster.length;
       var start = c.start || st.start_tokens;
       var spent = start - c.tokens;
@@ -929,7 +1010,7 @@
       container.appendChild(team);
     });
     var left = $('#pool-left');
-    if (left && S.counts) left.textContent = S.counts.drafted + ' drafted · ' + (S.counts.queued + S.counts.unsold) + ' to go' + (S.counts.setaside ? ' · ' + S.counts.setaside + ' subs waiting' : '');
+    if (left && S.counts) left.textContent = S.counts.drafted + T(' drafted · ') + (S.counts.queued + S.counts.unsold) + ' to go' + (S.counts.setaside ? ' · ' + S.counts.setaside + ' subs waiting' : '');
   }
 
   // ------------------------------------------------------------ feed
@@ -941,16 +1022,17 @@
     switch (e.type) {
       case 'start': return 'Auction started: ' + (e.note || '');
       case 'bid': return who + ' bid ' + CA.num(e.amount) + ' on ' + e.player;
-      case 'sealed': return who + ' locked in a sealed bid on ' + e.player;
+      // Only the organiser is sent the amount.
+      case 'sealed': return who + ' locked in a sealed bid' + (e.amount ? ' of ' + CA.num(e.amount) : '') + ' on ' + e.player;
       case 'pass': return who + ' passed on ' + e.player;
-      case 'sold': return e.player + ' joins ' + team + ' for ' + CA.num(e.amount);
+      case 'sold': return e.player + T(' joins ') + team + ' for ' + CA.num(e.amount);
       case 'unsold': return e.player + ' got no bids and goes to the back of the queue';
       case 'skip': return e.player + ' was skipped to the back of the queue';
       case 'pause': return 'Auction paused';
       case 'resume': return 'Auction resumed';
       case 'undo': return 'Sale of ' + e.player + ' was undone' + (e.amount ? ', ' + CA.num(e.amount) + ' tokens back to ' + team : '');
-      case 'free': return e.player + ' joins ' + team + ' for free';
-      case 'undrafted': return e.player + ' was not drafted';
+      case 'free': return e.player + T(' joins ') + team + ' for free';
+      case 'undrafted': return e.player + T(' was not drafted');
       case 'round': return e.note || ('Round ' + e.round + ' begins');
       case 'finish': return e.note || 'Auction finished';
       case 'reject': return 'The organiser rejected ' + who + '\'s bid of ' + CA.num(e.amount) + ' on ' + e.player;
@@ -965,6 +1047,8 @@
     S.feed.forEach(function (e) {
       var c = captain(e.captain);
       var cls = e.type === 'sold' || e.type === 'free' ? 'li.sold' : (['start', 'pause', 'resume', 'round', 'finish', 'skip', 'unsold', 'undo', 'undrafted', 'reject', 'overdraft', 'setaside'].indexOf(e.type) >= 0 ? 'li.sys' : 'li');
+      // What happened to a player stays at the left edge; the bids and pauses on the way there sit indented under it.
+      if (['bid', 'sealed', 'pass', 'pause', 'resume', 'reject'].indexOf(e.type) >= 0) cls += '.sub';
       feed.appendChild(el(cls, { style: teamStyle(c) }, el('span.dot'), el('span', eventText(e)), el('span.when', CA.timeOfDay(e.at))));
     });
     if (!S.feed.length) feed.appendChild(el('li.sys', 'Nothing yet.'));
@@ -1028,7 +1112,7 @@
     $('#bid-card').hidden = true;
     $('#finish-title').textContent = S.auction.title;
     var spent = S.captains.reduce(function (sum, c) { return sum + ((c.start || settings().start_tokens) - c.tokens); }, 0);
-    $('#finish-sub').textContent = S.counts.drafted + ' players drafted to ' + S.captains.length + ' teams · ' + CA.num(spent) + ' tokens spent' + (S.counts.undrafted ? ' · ' + S.counts.undrafted + ' undrafted' : '');
+    $('#finish-sub').textContent = S.counts.drafted + T(' players drafted to ') + S.captains.length + T(settings().item_sale ? ' captains' : ' teams') + ' · ' + CA.num(spent) + ' tokens spent' + (S.counts.undrafted ? ' · ' + S.counts.undrafted + T(' undrafted') : '');
     var actions = CA.clear($('#finish-actions'));
     actions.appendChild(el('a.btn.btn-primary', { href: CA.link('results.php', params.id, params.key) }, CA.svg(CA.icons.download, 16), ' Full results and downloads'));
     actions.appendChild(el('a.btn', { href: 'history.php' }, 'Past auctions'));

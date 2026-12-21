@@ -43,9 +43,11 @@
       var entry = g.primary;
       var meta = el('div.row.small.muted');
       if (g.organiser) meta.appendChild(el('span.pill.pill-warn', 'Organiser'));
-      if (g.captains.length) {
-        meta.appendChild(el('span.pill.pill-accent', (g.captains.length > 1 ? 'Captains: ' : 'Captain: ') + g.captains.map(captainName).join(', ')));
-      }
+      var pill = g.captains.length ? el('span.pill.pill-accent') : null;
+      // Reworded once the auction's own words are known.
+      var pillText = function (T) { if (pill) pill.textContent = T(g.captains.length > 1 ? 'Captains: ' : 'Captain: ') + g.captains.map(captainName).join(', '); };
+      pillText(String);
+      if (pill) meta.appendChild(pill);
       var title = el('h3', g.title || g.id);
       var actions = el('div.row');
       var others = el('div.row.tiny.muted', { hidden: true });
@@ -54,15 +56,17 @@
 
       CA.api('summary', { id: entry.id, key: entry.key }).then(function (data) {
         var s = data.summary;
+        var T = CA.wordsFor(s);
+        pillText(T);
         title.textContent = s.title;
         var status = STATUS[s.status] || [s.status, 'pill'];
         meta.appendChild(el('span', { class: status[1] }, status[0]));
-        meta.appendChild(el('span', s.players + ' players · ' + s.captains + ' teams'));
+        meta.appendChild(el('span', s.players + T(' players · ') + s.captains + T(s.item_sale ? ' captains' : ' teams')));
         var when = s.finished_at ? 'Finished ' : s.started_at ? 'Started ' : 'Created ';
         meta.appendChild(el('span', when + CA.dateTime(s.finished_at || s.started_at || s.created_at)));
         CA.remember({ id: entry.id, key: entry.key, role: s.role, title: s.title, captain: s.captain, seen: entry.seen });
         var page = s.status === 'setup' && s.role === 'organiser' ? 'setup.php' : 'room.php';
-        actions.appendChild(el('a.btn.btn-sm.btn-primary', { href: CA.link(page, entry.id, entry.key) }, s.status === 'finished' ? 'Final teams' : 'Open'));
+        actions.appendChild(el('a.btn.btn-sm.btn-primary', { href: CA.link(page, entry.id, entry.key) }, s.status === 'finished' ? T('Final teams') : 'Open'));
         if (s.status !== 'setup') actions.appendChild(el('a.btn.btn-sm', { href: CA.link('results.php', entry.id, entry.key) }, 'Results'));
         actions.appendChild(forget(g));
         // Captain views saved alongside the main link stay one click away.

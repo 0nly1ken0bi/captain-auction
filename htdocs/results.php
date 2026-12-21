@@ -19,7 +19,7 @@ page_start('Results', 'results');
 
     <section class="card card-tight stack">
       <h2 class="section-title">Download the data</h2>
-      <p class="muted small">Keep a copy of everything: every player and where they went, every bid, and the full record in one file. <span id="retention"></span></p>
+      <p class="muted small">Keep a copy of everything: the final teams, every bid, and the full record in one file. <span id="retention"></span></p>
       <div class="row">
         <button type="button" class="btn btn-primary" id="dl-players"></button>
         <button type="button" class="btn" id="dl-events"></button>

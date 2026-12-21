@@ -77,6 +77,12 @@ function run_clock(string $id): array
     return state($id);
 }
 
+/** The lot the room is showing, which is the one a captain's page sends with a bid. */
+function open_lot(string $id): int
+{
+    return (int) db_value('SELECT current_lot_id FROM ca_auctions WHERE id = ?', [$id]);
+}
+
 /** Creates and saves an auction. By default every captain presses Ready, since starting needs it. */
 function setup_auction(string $mode, int $players, array $settings, ?array $captains = null, bool $ready = true): array
 {
@@ -132,7 +138,7 @@ check(resolve_access($id, 'not-a-key') === null, 'malformed key refused');
 $resaved = save_setup($id, $setup + ['players' => array_map(fn ($p) => ['cells' => $p['cells']], $setup['players'])]);
 check($resaved['captains'][0]['key'] === $setup['captains'][0]['key'], 're-saving setup keeps captain links');
 
-expect_error(fn () => place_live_bid($id, $alpha, 10), 'not open', 'no bidding before the start');
+expect_error(fn () => place_live_bid($id, $alpha, open_lot($id), 10), 'not open', 'no bidding before the start');
 
 // ------------------------------------------------------------------ live bidding
 start_auction($id);
@@ -143,13 +149,13 @@ $s = run_clock($id);
 check($s['lot'] !== null && $s['lot']['status'] === 'open', 'first player is up after the start countdown');
 check($s['lot']['player']['fields'][0] === ['Rank', 'Quark ' . substr($s['lot']['player']['name'], 7)], 'player card shows chosen columns');
 
-expect_error(fn () => place_live_bid($id, $alpha, 5), 'lowest bid', 'bid below minimum refused');
-place_live_bid($id, $alpha, 10);
-expect_error(fn () => place_live_bid($id, $alpha, 20), 'already hold', 'cannot outbid yourself');
-expect_error(fn () => place_live_bid($id, $bravo, 12), 'lowest bid you can make now is 15', 'increment enforced');
-expect_error(fn () => place_live_bid($id, $bravo, 150), 'most you can bid is 90', 'cannot bid into the reserve for other open slots');
+expect_error(fn () => place_live_bid($id, $alpha, open_lot($id), 5), 'lowest bid', 'bid below minimum refused');
+place_live_bid($id, $alpha, open_lot($id), 10);
+expect_error(fn () => place_live_bid($id, $alpha, open_lot($id), 20), 'already hold', 'cannot outbid yourself');
+expect_error(fn () => place_live_bid($id, $bravo, open_lot($id), 12), 'lowest bid you can make now is 15', 'increment enforced');
+expect_error(fn () => place_live_bid($id, $bravo, open_lot($id), 150), 'most you can bid is 90', 'cannot bid into the reserve for other open slots');
 advance(15000);
-place_live_bid($id, $bravo, 15);
+place_live_bid($id, $bravo, open_lot($id), 15);
 $s = state($id);
 check($s['lot']['ends_at'] === $GLOBALS['CA_FAKE_NOW'] + 10000, 'a late bid resets the clock to the reset time');
 check($s['lot']['top_bid'] === 15 && $s['lot']['top_captain'] === $bravo, 'top bid tracked');
@@ -159,7 +165,7 @@ $s = run_clock($id);
 check($s['lot']['status'] === 'sold', 'player sold when the clock runs out');
 $bravoState = array_values(array_filter($s['captains'], fn ($c) => $c['id'] === $bravo))[0];
 check($bravoState['tokens'] === 85 && $bravoState['roster'][0]['name'] === $firstPlayer && $bravoState['roster'][0]['price'] === 15, 'winner charged and player on the roster');
-expect_error(fn () => place_live_bid($id, $alpha, 50), 'closed', 'no bids during the SOLD pause');
+expect_error(fn () => place_live_bid($id, $alpha, open_lot($id), 50), 'closed', 'no bids during the SOLD pause');
 
 // Second player: nobody bids -> unsold.
 $s = run_clock($id);
@@ -173,7 +179,7 @@ advance(5000);
 organiser_control($id, 'pause');
 $s = state($id);
 check($s['auction']['status'] === 'paused' && $s['auction']['paused_remaining_ms'] === 15000, 'pause stores remaining time');
-expect_error(fn () => place_live_bid($id, $alpha, 10), 'paused', 'no bidding while paused');
+expect_error(fn () => place_live_bid($id, $alpha, open_lot($id), 10), 'paused', 'no bidding while paused');
 advance(60000);
 organiser_control($id, 'resume');
 $s = state($id);
@@ -186,7 +192,7 @@ check($s['lot']['status'] === 'skipped', 'skip closes the lot');
 
 // Sell now + undo.
 $s = run_clock($id);
-place_live_bid($id, $alpha, 40);
+place_live_bid($id, $alpha, open_lot($id), 40);
 organiser_control($id, 'sell');
 $s = state($id);
 check($s['lot']['status'] === 'sold' && $s['lot']['top_captain'] === $alpha, 'sell now closes to the top bidder');
@@ -204,7 +210,7 @@ while ($s['auction']['status'] !== 'finished' && $guard++ < 60) {
     if ($s['lot'] && $s['lot']['status'] === 'open') {
         $alphaState = array_values(array_filter($s['captains'], fn ($c) => $c['id'] === $alpha))[0];
         if (count($alphaState['roster']) < 2) {
-            place_live_bid($id, $alpha, 10);
+            place_live_bid($id, $alpha, open_lot($id), 10);
         }
     }
     $s = run_clock($id);
@@ -232,23 +238,70 @@ $id = $created['id'];
 start_auction($id);
 $s = run_clock($id);
 check($s['lot']['mode'] === 'sealed' && $s['lot']['status'] === 'open', 'sealed lot open');
-place_sealed_bid($id, $alpha, 20);
+place_sealed_bid($id, $alpha, open_lot($id), 20);
 advance(1000);
-place_sealed_bid($id, $bravo, 30);
+place_sealed_bid($id, $bravo, open_lot($id), 30);
 $asCharlie = state($id, $charlie);
 check($asCharlie['lot']['bids'] === [] && count($asCharlie['lot']['decided']) === 2 && $asCharlie['lot']['my_bid'] === null, 'sealed amounts hidden from other captains');
 $asAlpha = state($id, $alpha);
 check($asAlpha['lot']['my_bid'] === 20, 'a captain sees their own sealed bid');
 $hidden = auction_history($id, ['role' => 'captain', 'captain_id' => $charlie]);
 check(!in_array('reveal', array_column($hidden['events'], 'type'), true), 'history hides an open sealed lot');
-expect_error(fn () => place_sealed_bid($id, $charlie, 5), 'minimum', 'sealed minimum enforced');
+$openAmounts = fn (array $events) => array_values(array_column(array_filter($events, fn ($e) => $e['type'] === 'sealed'), 'amount'));
+check($openAmounts($hidden['events']) === [null, null] && $openAmounts($asCharlie['feed']) === [null, null], 'open lot: no sealed amount reaches a captain');
+check($openAmounts(state($id)['feed']) === [30, 20], 'open lot: the organiser sees the amounts');
+expect_error(fn () => place_sealed_bid($id, $charlie, open_lot($id), 5), 'minimum', 'sealed minimum enforced');
 advance(1000);
-place_sealed_bid($id, $alpha, 30); // ties Bravo but later -> Bravo wins
+place_sealed_bid($id, $alpha, open_lot($id), 30); // ties Bravo but later -> Bravo wins
 advance(1000);
-place_sealed_bid($id, $charlie, null); // pass; everyone has decided -> reveal now
+place_sealed_bid($id, $charlie, open_lot($id), null); // pass; everyone has decided -> reveal now
+$sealedAmounts = fn (array $events) => array_values(array_column(array_filter($events, fn ($e) => $e['type'] === 'sealed'), 'amount'));
+check($sealedAmounts(state($id)['feed']) === [30, 30, 20], 'organiser feed shows every sealed amount, changed bids included');
+check($sealedAmounts(auction_history($id, organiser())['events']) === [20, 30, 30], 'organiser bid log shows every sealed amount');
+foreach ([$alpha, $charlie] as $viewer) {
+    check($sealedAmounts(state($id, $viewer)['feed']) === [null, null, null], 'captains never get sealed amounts in the feed');
+    check($sealedAmounts(auction_history($id, ['role' => 'captain', 'captain_id' => $viewer])['events']) === [null, null, null], 'captains never get sealed amounts in the bid log');
+}
 $s = state($id);
 check($s['lot']['status'] === 'sold' && $s['lot']['top_captain'] === $bravo && $s['lot']['top_bid'] === 30, 'sealed: highest wins, earliest wins a tie, early reveal when all decided');
 check(count(array_filter($s['lot']['bids'], fn ($b) => $b['amount'] !== null)) === 2, 'bids revealed after the close');
+
+// ------------------------------------------------------------------ replacing a sealed bid, and late bids
+[$created, $setup] = setup_auction('sealed', 6, ['start_tokens' => 100, 'team_size' => 2, 'min_bid' => 10, 'sealed_seconds' => 30, 'intermission_seconds' => 5]);
+$lateId = $created['id'];
+[$a, $b] = array_map(fn ($c) => $c['id'], $setup['captains']);
+start_auction($lateId);
+run_clock($lateId);
+$firstLot = open_lot($lateId);
+place_sealed_bid($lateId, $a, $firstLot, 50);
+expect_error(fn () => place_sealed_bid($lateId, $a, $firstLot, 5), 'minimum', 'a refused bid is not saved');
+check(state($lateId, $a)['lot']['my_bid'] === 50, 'the old sealed bid stands when the new one is refused');
+place_sealed_bid($lateId, $a, $firstLot, 30);
+check(state($lateId, $a)['lot']['my_bid'] === 30, 'a lower sealed bid replaces the higher one, nothing is added up');
+advance(1000);
+place_sealed_bid($lateId, $b, $firstLot, 40);
+$late = run_clock($lateId);
+check($late['lot']['status'] === 'sold' && $late['lot']['top_captain'] === $b && $late['lot']['top_bid'] === 40, 'only the last sealed bid counts at the reveal');
+expect_error(fn () => place_sealed_bid($lateId, $a, $firstLot, 60), 'closed', 'no sealed bid once the player is sold');
+run_clock($lateId);
+check(open_lot($lateId) !== $firstLot, 'the next player is a different lot');
+expect_error(fn () => place_sealed_bid($lateId, $a, $firstLot, 60), 'that player has closed', 'a late sealed bid never lands on the next player');
+expect_error(fn () => place_sealed_bid($lateId, $a, $firstLot, null), 'that player has closed', 'a late pass never lands on the next player');
+$asA = state($lateId, $a)['lot'];
+check($asA['my_bid'] === null && !$asA['my_passed'] && $asA['decided'] === [], 'late bids leave nothing on the next player');
+
+[$created, $setup] = setup_auction('live', 6, ['start_tokens' => 100, 'team_size' => 2, 'min_bid' => 10, 'increment' => 5]);
+$lateId = $created['id'];
+$a = $setup['captains'][0]['id'];
+start_auction($lateId);
+run_clock($lateId);
+$firstLot = open_lot($lateId);
+run_clock($lateId);
+run_clock($lateId);
+expect_error(fn () => place_live_bid($lateId, $a, $firstLot, 20), 'that player has closed', 'a late live bid never lands on the next player');
+check(state($lateId)['lot']['top_bid'] === null, 'the next player still has no bid');
+place_live_bid($lateId, $a, open_lot($lateId), 20);
+check(state($lateId)['lot']['top_bid'] === 20, 'a bid for the player who is up counts');
 
 // ------------------------------------------------------------------ token reserve for open slots
 $bravoState = array_values(array_filter($s['captains'], fn ($c) => $c['id'] === $bravo))[0];
@@ -257,8 +310,8 @@ check($alphaState['max_bid'] === 90, 'max bid keeps the minimum bid back for eac
 check($bravoState['max_bid'] === 70, 'last open slot: max bid is every token left');
 $s = run_clock($id);
 check($s['lot']['status'] === 'open', 'next sealed lot open');
-expect_error(fn () => place_sealed_bid($id, $alpha, 95), 'most you can bid is 90', 'sealed bid cannot eat the reserve');
-place_sealed_bid($id, $alpha, 90);
+expect_error(fn () => place_sealed_bid($id, $alpha, open_lot($id), 95), 'most you can bid is 90', 'sealed bid cannot eat the reserve');
+place_sealed_bid($id, $alpha, open_lot($id), 90);
 $asAlpha = state($id, $alpha);
 check($asAlpha['lot']['my_bid'] === 90, 'sealed bid up to the max is accepted');
 expect_error(fn () => organiser_control($id, 'reject'), 'not turned on', 'reject is off unless the organiser chose it');
@@ -298,15 +351,15 @@ $s = run_clock($id);
 check(captain_state($s, $bravo)['tokens'] === 150 && captain_state($s, $bravo)['start'] === 150, 'bonus tokens added at the start');
 check(captain_state($s, $alpha)['max_bid'] === 30 && captain_state($s, $alpha)['overdraft_max'] === 30, 'cap is a % of the captain\'s own starting tokens; no overdraft budget means no overdraft');
 check(captain_state($s, $bravo)['max_bid'] === 45 && captain_state($s, $bravo)['overdraft_max'] === 65, 'bonus captain: bigger cap, plus their overdraft budget');
-expect_error(fn () => place_live_bid($id, $alpha, 35), 'most you can bid on one player is 30', 'bid over the cap refused');
-place_live_bid($id, $alpha, 30);
-expect_error(fn () => place_live_bid($id, $bravo, 70), 'cap of 45 plus your overdraft of 20', 'overdraft limited to the budget');
-place_live_bid($id, $bravo, 60);
+expect_error(fn () => place_live_bid($id, $alpha, open_lot($id), 35), 'most you can bid on one player is 30', 'bid over the cap refused');
+place_live_bid($id, $alpha, open_lot($id), 30);
+expect_error(fn () => place_live_bid($id, $bravo, open_lot($id), 70), 'cap of 45 plus your overdraft of 20', 'overdraft limited to the budget');
+place_live_bid($id, $bravo, open_lot($id), 60);
 organiser_control($id, 'reject');
 $s = state($id);
 check($s['lot']['top_captain'] === $alpha && $s['lot']['top_bid'] === 30, 'reject puts the previous bid back on top');
 check($s['feed'][0]['type'] === 'reject' && $s['feed'][0]['captain'] === $bravo && $s['feed'][0]['amount'] === 60, 'rejection is in the public feed');
-place_live_bid($id, $bravo, 60);
+place_live_bid($id, $bravo, open_lot($id), 60);
 $s = run_clock($id);
 $b = captain_state($s, $bravo);
 check($s['lot']['status'] === 'sold' && $b['tokens'] === 90 && $b['overdraft_left'] === 5 && $b['overdrafts_used'] === 1, 'winning over the cap uses the overdraft');
@@ -317,7 +370,7 @@ check(count($od) === 1 && $od[0]['amount'] === 15 && str_contains((string) $od[0
 check($history['captains'][1]['overdrafts_used'] === 1 && $history['captains'][1]['overdraft_used'] === 15, 'history shows overdraft use per captain');
 $s = run_clock($id);
 check($s['lot']['status'] === 'open' && captain_state($s, $bravo)['overdraft_max'] === 45, 'no overdraft left once the allowed number is used');
-expect_error(fn () => place_live_bid($id, $bravo, 50), 'most you can bid on one player is 45', 'cap applies again after the overdraft is used');
+expect_error(fn () => place_live_bid($id, $bravo, open_lot($id), 50), 'most you can bid on one player is 45', 'cap applies again after the overdraft is used');
 organiser_control($id, 'undo');
 $b = captain_state(state($id), $bravo);
 check($b['tokens'] === 150 && $b['overdraft_left'] === 20 && $b['overdrafts_used'] === 0, 'undo gives back the tokens and the overdraft');
@@ -331,7 +384,7 @@ $id = $created['id'];
 check(get_setup($id)['settings']['sub_column'] === 3, 'sub column saved');
 start_auction($id);
 $s = run_clock($id);
-place_live_bid($id, $alpha, 10);
+place_live_bid($id, $alpha, open_lot($id), 10);
 $guard = 0;
 while ($s['auction']['status'] !== 'finished' && $guard++ < 60) {
     $s = run_clock($id);
@@ -444,7 +497,7 @@ $s = run_clock($id);
 $upName = $s['lot']['player']['name'];
 $up = array_values(array_filter(player_pool($id, $asAlpha)['players'], fn ($p) => $p['status'] === 'up'));
 check(count($up) === 1 && $up[0]['name'] === $upName, 'player on the block shows as up');
-place_live_bid($id, $alphaId, 25);
+place_live_bid($id, $alphaId, open_lot($id), 25);
 $s = run_clock($id);
 $sold = array_values(array_filter(player_pool($id, $asAlpha)['players'], fn ($p) => $p['name'] === $upName))[0];
 check($sold['status'] === 'sold' && $sold['captain'] === $alphaId && $sold['price'] === 25, 'sold player shows team and price');
@@ -520,6 +573,82 @@ $orgFields = array_column(lot_fields($cols, $cells, true), 0);
 check($capFields === ['ING Player ID', 'Peak Rank'], 'captains never see Discord or e-mail on the player up for bids');
 check(in_array('Discord Username', $orgFields, true) && count($orgFields) === 4, 'the organiser still sees every chosen column on the block');
 check(!is_contact_label('ING Player ID') && is_contact_label('discord') && is_contact_label('Phone number'), 'contact columns are spotted by their label');
+
+echo "- selling items: words, unsold items, tokens held back\n";
+$plain = clean_settings([]);
+check($plain['item_sale'] === 0 && $plain['free_fill'] === 1 && $plain['hold_back'] === 1, 'auctions saved before these options keep the hand-out and the held-back tokens');
+check(say($plain, 'Every player and captain on %s', 'Team Player') === 'Every player and captain on Team Player', 'the usual words are left alone');
+$sale = clean_settings(['item_sale' => 1]);
+check(say($sale, 'A player, the captain\'s Team and two Players on %s', 'Record Player 5% off') === 'An item, the bidder\'s Collection and two Items on Record Player 5% off', 'item words fit a/an, plurals and capitals, and never touch a name');
+$own = clean_settings(['item_sale' => 1, 'words' => ['player' => ' Horse ', 'captain' => 'NFT <b>fan</b>', 'captains' => '', 'teams' => 'stables', 'evil' => 'x']]);
+check($own['words'] === ['player' => 'horse', 'players' => 'horses', 'captain' => 'NFT bfanb', 'captains' => 'NFT bfanbs', 'team' => '', 'teams' => ''], 'own words are cleaned, get a plural, and fall back in pairs');
+check(say($own, 'An auction can hold up to %d players per team.', 500) === 'An auction can hold up to 500 horses per collection.', 'own words mix with the item words');
+check(clean_settings(['words' => 'nope'])['words']['player'] === '', 'words that are not a list are ignored');
+
+$sell = function (array $settings, int $sales, string $mode = 'live') {
+    [$made, $setup] = setup_auction($mode, 9, $settings + ['start_tokens' => 100, 'team_size' => 4, 'min_bid' => 10, 'increment' => 5, 'sub_column' => 3]);
+    start_auction($made['id']);
+    $who = (int) $setup['captains'][0]['id'];
+    for ($i = 0, $sold = 0; $i < 60; $i++) {
+        $now = run_clock($made['id']);
+        if ($now['auction']['status'] === 'finished') {
+            break;
+        }
+        if ($sold < $sales && $now['lot'] && $now['lot']['status'] === 'open') {
+            $mode === 'live' ? place_live_bid($made['id'], $who, open_lot($made['id']), 10) : place_sealed_bid($made['id'], $who, open_lot($made['id']), 10);
+            $sold++;
+        }
+    }
+    $by = [];
+    foreach (db_all('SELECT status, COUNT(*) AS n FROM ca_players WHERE auction_id = ? GROUP BY status', [$made['id']]) as $row) {
+        $by[$row['status']] = (int) $row['n'];
+    }
+    return [$now['auction']['status'], $by, $setup, $made['id']];
+};
+[$status, $by] = $sell([], 3);
+check($status === 'finished' && ($by['sold'] ?? 0) === 3 && ($by['free'] ?? 0) === 6, 'by default leftovers are still handed out free');
+foreach (['live', 'sealed'] as $mode) {
+    [$status, $by, $setup, $saleId] = $sell(['free_fill' => 0, 'item_sale' => 1], 3, $mode);
+    check($status === 'finished' && ($by['sold'] ?? 0) === 3 && ($by['undrafted'] ?? 0) === 6 && !isset($by['free']), "{$mode}: leftovers stay unsold when the organiser chose that");
+}
+check($setup['settings']['sub_column'] === -1, 'substitutes are off when leftovers stay unsold');
+check($setup['captains'][0]['team'] === 'Collection Alpha', 'the default team name uses the auction\'s word');
+$history = auction_history($saleId, organiser());
+check($history['events'][0]['note'] === '9 items, 3 bidders, sealed bidding', 'the log is written in the auction\'s words');
+check(auction_summary($saleId, organiser())['item_sale'] === 1 && player_pool($saleId, organiser())['item_sale'] === 1, 'past auctions and the player list get the words too');
+[$made, $setup] = setup_auction('live', 9, ['free_fill' => 0, 'start_tokens' => 100, 'team_size' => 4, 'min_bid' => 10]);
+start_auction($made['id']);
+run_clock($made['id']);
+organiser_control($made['id'], 'finish');
+check((int) db_value("SELECT COUNT(*) FROM ca_players WHERE auction_id = ? AND status = 'undrafted'", [$made['id']]) === 9, 'pressing Finish leaves them unsold too');
+
+$tight = ['start_tokens' => 100, 'team_size' => 20, 'min_bid' => 10, 'increment' => 10, 'item_sale' => 1, 'free_fill' => 0];
+expect_error(fn () => setup_auction('live', 6, $tight), 'Each bidder needs at least 200 starting tokens', 'with tokens held back, a full set must be affordable');
+expect_error(fn () => setup_auction('live', 6, ['start_tokens' => 5, 'hold_back' => 0] + $tight), 'at least the minimum bid', 'nobody can start with less than one bid');
+[$made, $setup] = setup_auction('live', 6, ['hold_back' => 0] + $tight);
+start_auction($made['id']);
+run_clock($made['id']);
+[$first, $second, $third] = array_map(fn ($c) => (int) $c['id'], $setup['captains']);
+check(captain_state(state($made['id'], $first), $first)['max_bid'] === 100, 'nothing held back: the max bid is every token');
+expect_error(fn () => place_live_bid($made['id'], $first, open_lot($made['id']), 101), 'only have 100 tokens', 'still never more than they have');
+place_live_bid($made['id'], $first, open_lot($made['id']), 100);
+run_clock($made['id']);
+run_clock($made['id']);
+check(captain_state(state($made['id']), $first)['tokens'] === 0, 'they can spend it all on one item');
+expect_error(fn () => place_live_bid($made['id'], $first, open_lot($made['id']), 10), 'tokens', 'and then cannot bid again');
+place_live_bid($made['id'], $second, open_lot($made['id']), 100);
+run_clock($made['id']);
+run_clock($made['id']);
+place_live_bid($made['id'], $third, open_lot($made['id']), 95);
+run_clock($made['id']);
+check(run_clock($made['id'])['auction']['status'] === 'finished', 'the auction ends once nobody can afford the minimum bid');
+[$made, $setup] = setup_auction('live', 6, ['hold_back' => 0, 'max_bid_pct' => 30] + $tight);
+expect_error(function () use ($made, $setup) {
+    start_auction($made['id']);
+    run_clock($made['id']);
+    place_live_bid($made['id'], (int) $setup['captains'][0]['id'], open_lot($made['id']), 40);
+}, 'on one item is 30 (30% of', 'the max bid per item still applies');
+organiser_control($made['id'], 'finish');
 
 echo "- live updates (Pusher)\n";
 check(live_client_info('abc') === null, 'no Pusher settings: live updates are off and the room polls');

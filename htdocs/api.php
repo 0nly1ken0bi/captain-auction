@@ -80,9 +80,19 @@ function require_access(string $auctionId, ?string $role = null): array
             : 'This link is not valid for this auction.'], $gone ? 404 : 403);
     }
     if ($role !== null && $access['role'] !== $role) {
-        respond(['ok' => false, 'error' => $role === 'organiser' ? 'Only the organiser can do that.' : 'Only captains can bid.'], 403);
+        respond(['ok' => false, 'error' => $role === 'organiser' ? 'Only the organiser can do that.' : 'This link can\'t be used to bid.'], 403);
     }
     return $access;
+}
+
+/** The player (lot) a bid was made for, so a late bid can't land on the next player. */
+function bid_lot(array $body): int
+{
+    $lotId = filter_var($body['lot'] ?? null, FILTER_VALIDATE_INT);
+    if ($lotId === false || $lotId < 1) {
+        throw new AuctionError('This page is out of date. Refresh it and bid again.');
+    }
+    return $lotId;
 }
 
 /**
@@ -157,8 +167,9 @@ try {
             if ($amount === false || $amount < 0) {
                 throw new AuctionError('Enter a whole number of tokens.');
             }
+            $lotId = bid_lot($body);
             auction_tick($auctionId);
-            place_live_bid($auctionId, $access['captain_id'], $amount);
+            place_live_bid($auctionId, $access['captain_id'], $lotId, $amount);
             respond(['ok' => true] + auction_state($auctionId, $access));
 
         case 'sealed':
@@ -171,8 +182,9 @@ try {
                     throw new AuctionError('Enter a whole number of tokens.');
                 }
             }
+            $lotId = bid_lot($body);
             auction_tick($auctionId);
-            place_sealed_bid($auctionId, $access['captain_id'], $amount);
+            place_sealed_bid($auctionId, $access['captain_id'], $lotId, $amount);
             respond(['ok' => true] + auction_state($auctionId, $access));
 
         case 'ready':
@@ -201,7 +213,7 @@ try {
             if (strlen($key) === 24) {
                 if (!is_flyer_key($auctionId, $key)) {
                     $gone = !db_value('SELECT 1 FROM ca_auctions WHERE id = ?', [$auctionId]);
-                    respond(['ok' => false, 'gone' => $gone, 'error' => $gone ? 'This auction no longer exists.' : 'This player list link is not valid.'], $gone ? 404 : 403);
+                    respond(['ok' => false, 'gone' => $gone, 'error' => $gone ? 'This auction no longer exists.' : 'This list link is not valid.'], $gone ? 404 : 403);
                 }
                 $access = ['role' => 'flyer', 'captain_id' => null];
             } else {

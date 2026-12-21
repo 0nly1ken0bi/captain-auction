@@ -187,7 +187,7 @@
 
   /** Organiser only: deletes the auction and everything recorded about it, then goes to Past auctions. */
   CA.deleteAuction = function (id, key, title, button) {
-    if (!window.confirm('Delete "' + (title || 'this auction') + '" for everyone?\n\nThe players, captains, teams, bids and history are removed from the server for good, and every link to it stops working. Download the results first if you want a copy.')) return;
+    if (!window.confirm('Delete "' + (title || 'this auction') + '" for everyone?\n\n' + CA.T('The players, captains, teams, bids and history are removed from the server for good, and every link to it stops working. Download the results first if you want a copy.'))) return;
     if (button) button.disabled = true;
     CA.api('delete', { id: id, key: key, body: {} }).then(function () {
       CA.forgetAuction(id);
@@ -249,6 +249,111 @@
   CA.slug = function (text) {
     return String(text || 'auction').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'auction';
   };
+
+  // ------------------------------------------------------------ words
+  // The pages are written with "player", "captain" and "team". An organiser can sell items instead, or use
+  // their own words; CA.T() swaps them in. Only pass it the page's own text, never a name someone typed.
+
+  // Same as CA_WORDS in engine.php, by item_sale.
+  CA.WORDS = [
+    { player: 'player', players: 'players', captain: 'captain', captains: 'captains', team: 'team', teams: 'teams' },
+    { player: 'item', players: 'items', captain: 'bidder', captains: 'bidders', team: 'collection', teams: 'collections' }
+  ];
+
+  // Sentences that need more than a word swap when things are being sold instead of people.
+  var ITEM_TEXT = [
+    ['like Name and Rank', 'like Name and Condition'],
+    ['Name,Rank,Role\nPlayer One,Gold,Tank', 'Name,Condition\nOak chair,Good'],
+    ['the in-game IDs', 'an ID number'],
+    ['name, game ID and team', 'name, ID and team'],
+    ['Search names or IDs', 'Search'],
+    ['Players per team, not counting the captain', 'Most players each captain can win'],
+    ['loses one map vote', 'pays a small fee'],
+    ['to help weaker captains compete', 'as a reward'],
+    ['who to save tokens for', 'what to save tokens for'],
+    ['who is coming up next', 'what is coming up next'],
+    ['Any bids on them are dropped', 'Any bids on it are dropped'],
+    ['Tap a player for their details. Discord and other contact details unlock for the players you draft.', 'Tap a player for its details. Any contact details unlock for the players you win.'],
+    ['Player pool', 'Player list']
+  ];
+  var ITEM_WORDS = [[/\bnot drafted\b/gi, 'not sold'], [/\bundrafted\b/gi, 'unsold'], [/\bdrafted\b/gi, 'sold'], [/\bdraft\b/gi, 'auction'], [/\bjoins\b/gi, 'goes to']];
+  var OUR_WORDS = /\b(?:(an?)(\s+))?(player|captain|team)(s?)\b(?! Auction)/gi;
+
+  function sameCase(like, word) {
+    return like.charAt(0) !== like.charAt(0).toLowerCase() ? word.charAt(0).toUpperCase() + word.slice(1) : word;
+  }
+  /** As clean_word() in engine.php: "Item" becomes "item", "NFT" stays. */
+  function tidyWord(value) {
+    var word = String(value || '').trim();
+    var second = word.charAt(1);
+    return second && second !== second.toLowerCase() ? word : word.charAt(0).toLowerCase() + word.slice(1);
+  }
+
+  /** A translator for one auction. `from` needs item_sale and words (settings, a player list or a summary). */
+  CA.wordsFor = function (from) {
+    var kind = from && from.item_sale ? 1 : 0;
+    var own = (from && from.words) || {};
+    var words = {};
+    var plain = !kind;
+    ['player', 'captain', 'team'].forEach(function (key) {
+      var one = tidyWord(own[key]);
+      words[key] = one || CA.WORDS[kind][key];
+      words[key + 's'] = one ? (tidyWord(own[key + 's']) || one + 's') : CA.WORDS[kind][key + 's'];
+      if (words[key] !== key || words[key + 's'] !== key + 's') plain = false;
+    });
+    return function (text) {
+      text = String(text);
+      if (plain) return text;
+      if (kind) {
+        ITEM_TEXT.forEach(function (pair) { text = text.split(pair[0]).join(pair[1]); });
+        ITEM_WORDS.forEach(function (pair) { text = text.replace(pair[0], function (m) { return sameCase(m, pair[1]); }); });
+      }
+      return text.replace(OUR_WORDS, function (m, article, space, word, plural) {
+        var chosen = words[(word + plural).toLowerCase()];
+        return (article ? article.charAt(0) + (/^[aeiou]/i.test(chosen) ? 'n' : '') + space : '') + sameCase(word, chosen);
+      });
+    };
+  };
+
+  var currentWords = CA.wordsFor(null);
+  var wordsKey = '';
+  var pageText = null;   // the text that came with the page, so it can be reworded again and again
+  CA.T = function (text) { return currentWords(text); };
+
+  /** Use this auction's words from now on, and reword the text that came with the page. */
+  CA.setWords = function (from) {
+    var key = JSON.stringify([from.item_sale || 0, from.words || {}]);
+    if (key === wordsKey) return;
+    wordsKey = key;
+    currentWords = CA.wordsFor(from);
+    if (!pageText) pageText = findPageText();
+    pageText.forEach(function (item) {
+      var now = item.attr ? item.node.getAttribute(item.attr) : item.node.nodeValue;
+      if (now !== item.shown) return;   // the page has since put something else there
+      item.shown = CA.T(item.text);
+      if (item.attr) item.node.setAttribute(item.attr, item.shown); else item.node.nodeValue = item.shown;
+    });
+  };
+
+  // Anything inside [data-own-words] is left alone.
+  function findPageText() {
+    var found = [];
+    CA.$$('main, .drawer').forEach(function (root) {
+      var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        var node = walker.currentNode;
+        if (node.nodeValue.trim() && !node.parentNode.closest('[data-own-words]')) found.push({ node: node, text: node.nodeValue, shown: node.nodeValue });
+      }
+      CA.$$('[title], [placeholder], [aria-label]', root).forEach(function (node) {
+        if (node.closest('[data-own-words]')) return;
+        ['title', 'placeholder', 'aria-label'].forEach(function (attr) {
+          var text = node.getAttribute(attr);
+          if (text) found.push({ node: node, attr: attr, text: text, shown: text });
+        });
+      });
+    });
+    return found;
+  }
 
   // ------------------------------------------------------------ theme
 

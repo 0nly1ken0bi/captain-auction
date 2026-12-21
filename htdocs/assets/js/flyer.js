@@ -16,7 +16,7 @@
   }
 
   if (!params.id || !params.key) {
-    fail('This page needs the player list link from the organiser.');
+    fail('This page needs the list link from the organiser.');
     return;
   }
 
@@ -36,24 +36,27 @@
   document.addEventListener('visibilitychange', function () { if (!document.hidden && pool && pool.status !== 'finished') load(); });
 
   function render() {
+    CA.setWords(pool);
+    var T = CA.T;
     $('#flyer').hidden = false;
-    document.title = pool.title + ' · Player pool · Captain Auction';
+    document.title = pool.title + ' · ' + T('Player pool') + ' · Captain Auction';
     $('#flyer-title').textContent = pool.title;
 
     var counts = CA.Pool.counts(pool);
     var stats = CA.clear($('#flyer-stats'));
-    var status = el('span.flyer-stat.flyer-stat-' + pool.status, STATUS_TEXT[pool.status] || pool.status);
+    var status = el('span.flyer-stat.flyer-stat-' + pool.status, T(STATUS_TEXT[pool.status] || pool.status));
     stats.appendChild(status);
-    stats.appendChild(el('span.flyer-stat', el('b', counts.total), ' players'));
+    stats.appendChild(el('span.flyer-stat', el('b', counts.total), T(' players')));
     if (pool.status !== 'setup') stats.appendChild(el('span.flyer-stat', el('b', counts.available), ' available'));
-    stats.appendChild(el('span.flyer-stat', el('b', pool.captains.length), ' teams of ', el('b', pool.team_size)));
+    stats.appendChild(pool.item_sale ? el('span.flyer-stat', el('b', pool.captains.length), T(' captains'))
+      : el('span.flyer-stat', el('b', pool.captains.length), T(' teams of '), el('b', pool.team_size)));
     stats.appendChild(el('span.flyer-stat', pool.mode === 'sealed' ? 'Sealed bids' : 'Live bidding'));
 
     $$('#flyer-filter [data-filter]').forEach(function (b) {
       var f = b.getAttribute('data-filter');
       b.setAttribute('aria-pressed', f === filter ? 'true' : 'false');
       var n = f === 'available' ? counts.available : f === 'drafted' ? counts.drafted : counts.total;
-      b.textContent = b.textContent.replace(/\s*\(\d+\)$/, '') + ' (' + n + ')';
+      b.textContent = CA.Pool.filterText(f, n);
     });
 
     // The flyer only ever gets the name and game ID, so every card is a single flat line.
@@ -61,9 +64,9 @@
     var caps = CA.Pool.captainsById(pool);
     var shown = CA.Pool.filter(pool, $('#flyer-search').value, filter);
     shown.forEach(function (p) { grid.appendChild(CA.Pool.card(pool, p, { captains: caps })); });
-    if (!shown.length) grid.appendChild(el('p.empty', $('#flyer-search').value.trim() ? 'No players match that search.' : 'No players here.'));
+    if (!shown.length) grid.appendChild(el('p.empty', $('#flyer-search').value.trim() ? T('No players match that search.') : T('No players here.')));
 
-    $('#flyer-foot').textContent = 'Available players are listed A to Z. The order they come up in the auction stays random.' +
+    $('#flyer-foot').textContent = T('Available players are listed A to Z. The order they come up in the auction stays random.') +
       (pool.status === 'finished' ? '' : ' This page updates by itself.');
   }
 

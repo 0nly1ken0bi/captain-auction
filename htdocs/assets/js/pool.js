@@ -18,6 +18,10 @@
 
   var Pool = {};
 
+  // Filter buttons, with "(12)" added after the label.
+  var FILTER = { all: 'All', available: 'Available', drafted: 'Drafted', starred: '★ Starred' };
+  Pool.filterText = function (filter, count) { return CA.T(FILTER[filter]) + ' (' + count + ')'; };
+
   Pool.load = function (id, key) {
     return CA.api('pool', { id: id, key: key }).then(function (data) { return data.pool; });
   };
@@ -87,7 +91,7 @@
       var on = !!opts.starred;
       star = el('button.pcard-star', {
         type: 'button', 'aria-pressed': on ? 'true' : 'false',
-        'aria-label': (on ? 'Unstar ' : 'Star ') + p.name, title: on ? 'Starred: tap to remove' : 'Star to keep an eye on this player'
+        'aria-label': (on ? 'Unstar ' : 'Star ') + p.name, title: on ? 'Starred: tap to remove' : CA.T('Star to keep an eye on this player')
       }, on ? '★' : '☆');
       star.addEventListener('click', function (e) {
         e.preventDefault();
@@ -97,12 +101,12 @@
       if (on) card.classList.add('pcard-starred');
     } else if (opts.starMark) {
       // Live drawer: a fixed gold star showing this is one of the captain's picks (not a button).
-      star = el('span.pcard-star.pcard-star-mark', { 'aria-label': 'Starred', title: 'One of your starred players' }, '★');
+      star = el('span.pcard-star.pcard-star-mark', { 'aria-label': 'Starred', title: CA.T('One of your starred players') }, '★');
       card.classList.add('pcard-starred');
     }
 
     var summary = el('summary.pcard-sum',
-      el('div.pcard-head', star, el('h3.pcard-name', p.name), el('span.pchip.pchip-' + st.cls, st.label)),
+      el('div.pcard-head', star, el('h3.pcard-name', p.name), el('span.pchip.pchip-' + st.cls, CA.T(st.label))),
       peek.length ? el('div.pcard-peek', peek.map(function (f) {
         return el('span.pcard-peek-item', { title: f[0] + ': ' + f[1] }, el('i', f[0]), ' ', String(f[1]));
       })) : null,
@@ -128,7 +132,7 @@
     return el('div.pcard-team',
       el('span.swatch', { style: { '--team': team.color } }),
       el('span.pcard-team-name', team.team),
-      mine ? el('span.pchip.pchip-mine', 'Your team') : null,
+      mine ? el('span.pchip.pchip-mine', CA.T('Your team')) : null,
       el('span.pcard-price', p.status === 'free' ? 'free pick' : CA.num(p.price) + ' tokens'));
   }
 

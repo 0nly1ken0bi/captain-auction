@@ -27,20 +27,23 @@ Upload a CSV of players, add your captains, and run a live token auction: player
 
   | Mode | How it works |
   |---|---|
-  | **Live** | Open bidding with a countdown that gets more time added with every bid. |
-  | **Sealed** | Hidden bids revealed together. The highest bid wins, and a tie goes to whoever bid first. |
+  | **Live** | Open bidding against a countdown. Every bid must beat the top bid by a set amount, and a last-second bid puts time back on the clock. |
+  | **Sealed** | Hidden bids revealed together. The highest bid wins, and a tie goes to whoever bid first. A captain's new bid replaces their old one (bids never add up) until the clock runs out or every captain has decided, and lowering or cancelling a bid needs a second tap. Only the organiser's activity feed and bid log show each sealed amount as it comes in. |
 
+- **Players or items**: switch step 1 to "Items" to sell things instead of drafting players. Every page then says item, bidder and collection. "Use your own words" under Advanced replaces all three with words you type, for either kind. Names and titles people typed are never changed.
 - **Private links instead of accounts**: the organiser gets a control link and each captain gets their own bidding link.
 - **Ready-up**: captains press Ready on their link before the start, and the organiser sees who is ready. The auction can only start once every captain is ready (the server checks this too).
 - **Organiser controls**: pause, resume, sell now, skip, undo the last sale, finish. Optionally, reject the top live bid (off by default; every rejection is shown to everyone in the activity feed and kept in the history).
-- **Max bid button**: one button bids the most the captain is allowed on this player (the organiser's % cap and the tokens kept back for their other open slots), so nobody does maths under the clock. It never uses an overdraft, and it needs a second tap to confirm.
+- **Max bid button**: one button bids the most the captain is allowed on this player (the organiser's % cap and any tokens kept back for their other open slots), so nobody does maths under the clock. It never uses an overdraft.
+- **Tap again, no pop-ups**: Max bid, lowering a sealed bid, passing after placing one and going into an overdraft each need a second tap on the same button within 3 seconds. The button says what will happen, the clock stays in view, and without the second tap nothing is sent.
 - **Player list for captains** (optional): before the start, each captain's link lists every player (the same details as the player card in the auction, A to Z, so the random queue order stays hidden) and the captain stars the ones they want. During the auction their Players drawer shows only their starred players and can be pinned open beside the bidding, and the stage marks a starred player when they come up. Contact columns such as Discord, e-mail or phone are never shown to captains, on the block or in the list, except for players they drafted. Stars are stored per captain and never shown to anyone else. The organiser also gets a read-only flyer link (name, game ID and team only) to share or print.
 
 ### Fair rules, checked on the server
 
 - Captains can't spend more tokens than they have or go past the team size.
-- Each captain always keeps the minimum bid back for every other open slot, so nobody can end up with an empty slot and no tokens.
+- Each captain always keeps the minimum bid back for every other open slot, so nobody can end up with an empty slot and no tokens. The organiser can turn this off (see "Let captains spend everything" below).
 - The server owns the clock, so bids can't be faked or sent late.
+- Every bid is tied to the player it was made for. If it arrives after that player has closed, it is refused and never counts for the next player.
 
 ### Balancing options (all optional)
 
@@ -48,12 +51,14 @@ Upload a CSV of players, add your captains, and run a live token auction: player
 |---|---|
 | **Bonus tokens** | Extra tokens per captain, to help weaker captains outbid stronger ones. |
 | **Max bid per player** | A cap, as a % of each captain's own starting tokens. |
-| **Overdraft** | A captain may go over the cap using their own overdraft budget (set per captain by the organiser), a limited number of times, with a penalty the organiser writes (shown on the team, in the results and in the downloads). |
+| **Overdraft** | A captain may go over the cap using their own overdraft budget (set per captain by the organiser), a limited number of times, with a penalty the organiser writes (shown before the captain confirms the bid, on the team, in the results and in the downloads). |
+| **Leave unsold players unsold** | Players nobody bids on are listed as not drafted at the end, instead of being handed out free. |
+| **Let captains spend everything** | No tokens are kept back for open slots, so a captain can bid everything on one player. |
 
 ### Unsold players and subs
 
-- **Unsold players** go to the back of the queue. When a round sells nobody, the leftovers are handed out free to the teams with open spots.
-- **Substitute pool**: pick a "willing to sub" column. Willing subs who don't sell in round 1 skip the extra rounds and fill empty slots first at the end.
+- **Unsold players** go to the back of the queue. When a round sells nobody, the leftovers are handed out free to the teams with open spots, or stay unsold if the organiser chose that.
+- **Substitutes**: pick a "willing to sub" column. Willing subs who don't sell in round 1 skip the extra rounds and fill empty slots first at the end. Not available for item sales or when unsold players stay unsold.
 
 ### After the auction
 

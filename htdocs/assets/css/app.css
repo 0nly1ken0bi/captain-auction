@@ -35,35 +35,46 @@
 
 [data-theme="light"] {
   color-scheme: light;
-  --bg: #f5f7fb;
-  --bg-glow-1: rgba(79, 70, 229, 0.06);
-  --bg-glow-2: rgba(14, 165, 233, 0.05);
-  --surface: #ffffff;
-  --surface-2: #f8fafc;
-  --surface-3: #eef2f7;
-  --line: #e3e8f0;
-  --line-strong: #cbd3e1;
-  --ink: #0f172a;
-  --ink-2: #334155;
-  --ink-3: #64748b;
-  --accent: #4f46e5;
-  --accent-2: #0ea5e9;
+  /* A soft grey-blue, not white: no surface is brighter than --surface, and every text colour
+     (ink-3, accents, good/warn/bad) is dark enough to read on all three surfaces and their tints. */
+  --bg: #cdd4e1;
+  --bg-glow-1: rgba(79, 70, 229, 0.08);
+  --bg-glow-2: rgba(14, 116, 144, 0.06);
+  --surface: #dfe4ed;
+  --surface-2: #d5dbe7;
+  --surface-3: #c7cfde;
+  --line: #b7c1d3;
+  --line-strong: #909db5;
+  --ink: #141b2d;
+  --ink-2: #2b364b;
+  --ink-3: #434f66;
+  --accent: #4036c4;
+  --accent-2: #0b5575;
   --accent-ink: #ffffff;
-  --accent-soft: rgba(79, 70, 229, 0.09);
-  --grad: linear-gradient(135deg, #4f46e5 0%, #0ea5e9 100%);
-  --good: #059669;
-  --good-soft: rgba(5, 150, 105, 0.10);
-  --warn: #d97706;
-  --warn-soft: rgba(217, 119, 6, 0.10);
-  --bad: #e11d48;
-  --bad-soft: rgba(225, 29, 72, 0.08);
-  --shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
-  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08);
+  --accent-soft: rgba(79, 70, 229, 0.12);
+  --grad: linear-gradient(135deg, #4338ca 0%, #0e7490 100%);
+  --good: #0a5540;
+  --good-soft: rgba(5, 150, 105, 0.16);
+  --warn: #753c00;
+  --warn-soft: rgba(217, 119, 6, 0.17);
+  --bad: #a30f35;
+  --bad-soft: rgba(225, 29, 72, 0.12);
+  --shadow: 0 10px 30px rgba(15, 23, 42, 0.14);
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.14);
   --overlay: rgba(15, 23, 42, 0.55);
   --name-weight: 700;
   --title-transform: none;
   --title-spacing: 0;
 }
+
+/* Light theme: spots where a dark-theme recipe (faded text, dark text on a bright fill, raw team colour) would be hard to read. */
+[data-theme="light"] .topnav .nav-build { color: var(--accent-2); }
+[data-theme="light"] .btn.armed,
+[data-theme="light"] .tab-badge { color: var(--accent-ink); }
+[data-theme="light"] .sold-card:not(.unsold) .sold-word,
+[data-theme="light"] .sold-detail b { color: color-mix(in srgb, var(--team) 45%, var(--ink)); }
+[data-theme="light"] .btn:disabled { opacity: 0.65; }
+[data-theme="light"] ::placeholder { color: var(--ink-3); opacity: 1; }
 
 /* Thin scrollbars everywhere, in the theme's colours. */
 * {
@@ -352,14 +363,14 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 @media (min-width: 640px) { .captain-row .inputs { grid-template-columns: 1fr 1fr auto; } }
 .team-penalty { color: var(--bad, #ff4d6d); font-weight: 600; margin: 2px 0 4px; }
 
-/* Rules step: Basic / Advanced tabs */
+/* Rules step: Basic / Advanced tabs. Step 1: Players / Items switch. */
 .tabs { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: var(--r-full); background: var(--surface-2); align-self: flex-start; }
 .tabs button {
   border: 0; background: transparent; color: var(--ink-3); font: inherit; font-weight: 700; font-size: 0.88rem;
   padding: 7px 18px; border-radius: var(--r-full); cursor: pointer; transition: background var(--fast), color var(--fast);
 }
 .tabs button:hover { color: var(--ink); }
-.tabs button[aria-selected="true"] { background: var(--accent); color: #fff; }
+.tabs button[aria-selected="true"], .tabs button[aria-pressed="true"] { background: var(--accent); color: #fff; }
 .tab-badge { display: inline-block; min-width: 18px; padding: 0 6px; margin-left: 4px; border-radius: var(--r-full); background: var(--warn); color: #111; font-size: 0.72rem; line-height: 18px; }
 .adv-group { display: grid; gap: var(--sp-3); padding: var(--sp-4); border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-2); }
 .adv-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--sp-3); }
@@ -373,14 +384,14 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 .adv-table td, .adv-table th { vertical-align: middle; }
 .adv-table .swatch { display: inline-block; margin-right: 8px; vertical-align: middle; }
 /* Bid card: the captain's numbers as chips that wrap on a phone. */
-.bid-facts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.bid-facts { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
 .bid-fact {
   padding: 4px 10px; border-radius: 99px; background: var(--surface-3); color: var(--ink-2); font-size: .8rem; white-space: nowrap;
 }
 .bid-fact b { color: var(--ink); }
 .bid-fact-warn { background: var(--warn-soft); }
 .bid-fact-warn b { color: var(--warn); }
-.bid-penalty { margin: 6px 0 0; }
+.bid-penalty { margin: 0 0 12px; }
 /* Team cards pad each part themselves (12px); the bonus/overdraft line has to match. */
 .team > .team-note { padding: 0 12px 6px; }
 
@@ -458,7 +469,7 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 }
 .suggest button:hover { border-color: var(--accent); color: var(--accent); }
 
-.rules-grid { display: grid; gap: var(--sp-4); grid-template-columns: 1fr 1fr; }
+.rules-grid { display: grid; gap: var(--sp-4); grid-template-columns: 1fr 1fr; align-items: end; }
 @media (min-width: 760px) { .rules-grid { grid-template-columns: repeat(4, 1fr); } }
 
 .mode-cards { display: grid; gap: var(--sp-3); grid-template-columns: 1fr; }
@@ -572,12 +583,16 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 }
 
 .bid-panel { display: flex; flex-direction: column; gap: var(--sp-3); }
-.bid-quick { display: grid; gap: var(--sp-2); grid-template-columns: repeat(3, 1fr); }
-.bid-quick .btn { min-height: 54px; font-size: 1.05rem; }
-.bid-custom { display: grid; gap: var(--sp-2); grid-template-columns: 1fr auto; }
+.bid-quick { display: grid; gap: var(--sp-2); grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.bid-quick .btn { min-height: 54px; padding: 0 var(--sp-1); font-size: 1.05rem; line-height: 1.2; white-space: normal; }
+.bid-custom { display: grid; gap: var(--sp-2); grid-template-columns: minmax(0, 1fr) auto; }
+.bid-steps { display: grid; gap: var(--sp-2); grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.bid-step { padding: 0; font-variant-numeric: tabular-nums; }
+.bid-step-up { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); background: var(--accent-soft); }
 .bid-status { font-size: 0.88rem; color: var(--ink-3); min-height: 1.3em; }
 .bid-status.good { color: var(--good); font-weight: 700; }
 .bid-status.bad { color: var(--bad); font-weight: 700; }
+.bid-status.warn { color: var(--warn); font-weight: 700; }
 
 .org-bar {
   display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center;
@@ -614,6 +629,7 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 .feed .when { margin-left: auto; font-size: 0.72rem; color: var(--ink-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .feed li.sold { color: var(--ink); font-weight: 700; }
 .feed li.sys { color: var(--ink-3); font-style: italic; }
+.feed li.sub { padding-left: 36px; }
 
 .sealed-status { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-3); }
 .sealed-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: var(--r-full); font-size: 0.78rem; font-weight: 700; background: var(--surface-3); color: var(--ink-3); }
@@ -925,14 +941,19 @@ body.drawer-pinned { padding-right: var(--pin-w); }
   body.drawer-pinned { padding-right: 0; padding-bottom: var(--pin-h); }
 }
 
-/* Max bid: one tap arms, the second bids the most the organiser's rules allow */
+/* Max bid, and any bid button waiting for its second tap (.armed) */
 .btn-max {
   width: 100%; min-height: 48px; font-weight: 800;
   border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); color: var(--warn); background: var(--warn-soft);
 }
 .btn-max:hover:not(:disabled) { border-color: var(--warn); }
-.btn-max.armed { background: var(--warn); color: #1a1200; border-color: var(--warn); animation: max-armed 0.7s ease-in-out infinite alternate; }
-@keyframes max-armed { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--warn) 60%, transparent); } to { box-shadow: 0 0 0 5px color-mix(in srgb, var(--warn) 25%, transparent); } }
+/* Pass: a quiet red tint, easy to find without competing with the bid buttons */
+.btn-pass { color: var(--bad); background: color-mix(in srgb, var(--bad) 7%, transparent); border-color: color-mix(in srgb, var(--bad) 35%, var(--line)); }
+.btn-pass:hover:not(:disabled) { background: var(--bad-soft); border-color: var(--bad); }
+.btn.armed, .btn.armed:hover:not(:disabled) { background: var(--warn); color: #1a1200; border-color: var(--warn); white-space: normal; line-height: 1.2; animation: bid-armed 0.7s ease-in-out infinite alternate; }
+.bid-quick .btn.armed { font-size: 0.8rem; }
+.bid-custom .btn.armed { max-width: 11.5rem; padding: 0 var(--sp-3); font-size: 0.95rem; }
+@keyframes bid-armed { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--warn) 60%, transparent); } to { box-shadow: 0 0 0 5px color-mix(in srgb, var(--warn) 25%, transparent); } }
 
 /* Room left unchanged for 10 minutes: polling stops (free-host hit limit) until a tap. */
 .idle-note {
@@ -988,3 +1009,7 @@ body.drawer-pinned { padding-right: var(--pin-w); }
   .topbar-left { gap: var(--sp-3); }
   .nav-stats { gap: 10px; padding: 0 12px 2px; }
 }
+
+/* Setup, step 1: the organiser's own words */
+.word-row { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem .75rem; }
+.word-row > b { grid-column: 1 / -1; }
