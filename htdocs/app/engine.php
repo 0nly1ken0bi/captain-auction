@@ -30,6 +30,8 @@ const CA_SETTING_LIMITS = [
     'item_sale'            => [0, 1],
     'free_fill'            => [0, 1],
     'hold_back'            => [0, 1],
+    'captain_info'         => [0, 1],
+    'captain_column'       => [-1, 29],
 ];
 
 const CA_DEFAULT_SETTINGS = [
@@ -57,6 +59,10 @@ const CA_DEFAULT_SETTINGS = [
     'free_fill'            => 1,
     // Hold back the minimum bid for each of a captain's other open slots. 0 = they may spend everything at once.
     'hold_back'            => 1,
+    // Show one detail about each captain (usually their rank) next to their name in the auction and the results.
+    'captain_info'         => 0,
+    // The column that detail comes from (-1 = typed in by the organiser).
+    'captain_column'       => -1,
 ];
 
 const CA_WORD_LENGTH = 24;
@@ -80,6 +86,7 @@ const CA_LIMITS = [
     'columns'      => 30,
     'cell_length'  => 300,
     'label_length' => 80,
+    'captain_info' => 80,
 ];
 
 /** Statuses of a player who belongs to a team. */
@@ -208,6 +215,12 @@ function guess_id_column(array $labels, int $nameIndex): int
     return -1;
 }
 
+/** What the captain detail is called: its column's label, or '' when the organiser typed the details in or the option is off. */
+function captain_info_label(array $settings, array $columns): string
+{
+    return $settings['captain_info'] ? (string) ($columns['labels'][$settings['captain_column']] ?? '') : '';
+}
+
 // ---------------------------------------------------------------- access
 
 /** Who is holding this key: ['role' => 'organiser'|'captain', 'captain_id' => ?int], or null. */
@@ -299,6 +312,7 @@ function get_setup(string $auctionId): array
         'key'   => $row['access_key'],
         'bonus' => (int) $row['bonus_tokens'],
         'overdraft' => (int) $row['overdraft_budget'],
+        'info'  => $row['info'],
         'ready' => $row['ready_at'] !== null,
     ], db_all('SELECT * FROM ca_captains WHERE auction_id = ? ORDER BY sort_order, id', [$auctionId]));
 
@@ -367,6 +381,12 @@ function save_setup(string $auctionId, array $input): array
         if ($settings['sub_column'] >= count($labels) || $settings['sub_column'] === $nameIndex || !$settings['free_fill'] || $settings['item_sale']) {
             $settings['sub_column'] = -1;
         }
+        if ($settings['item_sale']) {
+            $settings['captain_info'] = 0;
+        }
+        if ($settings['captain_column'] >= count($labels) || $settings['captain_column'] === $nameIndex) {
+            $settings['captain_column'] = -1;
+        }
 
         // Players
         $rawPlayers = is_array($input['players'] ?? null) ? $input['players'] : [];
@@ -405,18 +425,19 @@ function save_setup(string $auctionId, array $input): array
             // Extra starting tokens and an overdraft budget, set by hand for weaker captains.
             $bonus = max(0, min(CA_SETTING_LIMITS['start_tokens'][1], (int) ($raw['bonus'] ?? 0)));
             $overdraft = max(0, min(CA_SETTING_LIMITS['start_tokens'][1], (int) ($raw['overdraft'] ?? 0)));
+            $info = text_limit((string) ($raw['info'] ?? ''), CA_LIMITS['captain_info']);
             $id = (int) ($raw['id'] ?? 0);
             if ($id && isset($existing[$id])) {
                 db_exec(
-                    'UPDATE ca_captains SET name = ?, team_name = ?, sort_order = ?, bonus_tokens = ?, overdraft_budget = ?, overdraft_left = ?, tokens = ? WHERE id = ?',
-                    [$name, $team, $position, $bonus, $overdraft, $overdraft, $settings['start_tokens'] + $bonus, $id]
+                    'UPDATE ca_captains SET name = ?, team_name = ?, sort_order = ?, bonus_tokens = ?, overdraft_budget = ?, overdraft_left = ?, tokens = ?, info = ? WHERE id = ?',
+                    [$name, $team, $position, $bonus, $overdraft, $overdraft, $settings['start_tokens'] + $bonus, $info, $id]
                 );
                 $keepIds[] = $id;
             } else {
                 $color = CA_TEAM_COLORS[$position % count(CA_TEAM_COLORS)];
                 $keepIds[] = db_insert(
-                    'INSERT INTO ca_captains (auction_id, name, team_name, access_key, color, tokens, sort_order, bonus_tokens, overdraft_budget, overdraft_left) VALUES (?,?,?,?,?,?,?,?,?,?)',
-                    [$auctionId, $name, $team, new_access_key(), $color, $settings['start_tokens'] + $bonus, $position, $bonus, $overdraft, $overdraft]
+                    'INSERT INTO ca_captains (auction_id, name, team_name, access_key, color, tokens, sort_order, bonus_tokens, overdraft_budget, overdraft_left, info) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+                    [$auctionId, $name, $team, new_access_key(), $color, $settings['start_tokens'] + $bonus, $position, $bonus, $overdraft, $overdraft, $info]
                 );
             }
         }
@@ -1153,6 +1174,7 @@ function auction_state(string $auctionId, array $access, int $sinceVersion = 0):
             'name'    => $captain['name'],
             'team'    => $captain['team_name'],
             'color'   => $captain['color'],
+            'info'    => $settings['captain_info'] ? $captain['info'] : '',
             'tokens'  => (int) $captain['tokens'],
             'start'   => $settings['start_tokens'] + (int) $captain['bonus_tokens'],
             'bonus'   => (int) $captain['bonus_tokens'],
@@ -1260,6 +1282,7 @@ function auction_state(string $auctionId, array $access, int $sinceVersion = 0):
             'started_at'          => $auction['started_at'] === null ? null : (int) $auction['started_at'],
             'finished_at'         => $auction['finished_at'] === null ? null : (int) $auction['finished_at'],
             'settings'            => $settings,
+            'captain_label'       => captain_info_label($settings, $columns),
             'flyer'               => $settings['player_list'] ? flyer_key($auctionId) : null,
         ],
         'captains' => $captains,
@@ -1413,14 +1436,16 @@ function auction_history(string $auctionId, array $access): array
     if (!$auction) {
         throw new AuctionError('This auction does not exist.');
     }
+    $settings = auction_settings($auction);
     $columns = auction_columns($auction);
     $captains = array_map(fn ($row) => [
         'id'     => (int) $row['id'],
         'name'   => $row['name'],
         'team'   => $row['team_name'],
         'color'  => $row['color'],
+        'info'   => $settings['captain_info'] ? $row['info'] : '',
         'tokens' => (int) $row['tokens'],
-        'start'  => auction_settings($auction)['start_tokens'] + (int) $row['bonus_tokens'],
+        'start'  => $settings['start_tokens'] + (int) $row['bonus_tokens'],
         'bonus'  => (int) $row['bonus_tokens'],
         'overdraft_budget' => (int) $row['overdraft_budget'],
         'overdraft_used'   => (int) $row['overdraft_budget'] - (int) $row['overdraft_left'],
@@ -1458,7 +1483,8 @@ function auction_history(string $auctionId, array $access): array
             'title'       => $auction['title'],
             'status'      => $auction['status'],
             'mode'        => $auction['mode'],
-            'settings'    => auction_settings($auction),
+            'settings'    => $settings,
+            'captain_label' => captain_info_label($settings, $columns),
             'created_at'  => (int) $auction['created_at'],
             'started_at'  => $auction['started_at'] === null ? null : (int) $auction['started_at'],
             'finished_at' => $auction['finished_at'] === null ? null : (int) $auction['finished_at'],

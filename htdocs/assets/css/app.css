@@ -414,6 +414,10 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 .opt-body .input-suffix { max-width: 160px; }
 .opt-body .select { max-width: 320px; }
 .opt-body .adv-table td { vertical-align: middle; }
+.adv-table.capinfo-table .input { width: 100%; max-width: 260px; margin-left: 0; text-align: left; }
+/* A captain's rank under their name, on the team cards in the auction and the results. */
+.team-info { font-size: .8rem; color: var(--ink-3); overflow-wrap: anywhere; }
+.team-info b { color: var(--ink); }
 @media (min-width: 640px) {
   .opt-body .adv-row { grid-template-columns: 140px 1fr; }
 }

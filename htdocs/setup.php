@@ -248,6 +248,24 @@ page_start('Set up', 'setup');
             </div>
           </div>
 
+          <!-- A detail next to each captain, usually their rank -->
+          <div class="opt-card" data-opt="capinfo">
+            <label class="opt-top">
+              <svg class="glyph" viewBox="0 0 64 40" aria-hidden="true"><circle cx="14" cy="13" r="6"/><path d="M3 35c0-7 5-11 11-11s11 4 11 11"/><path class="hl" d="M36 17l10-7 10 7M36 25l10-7 10 7M36 33l10-7 10 7"/></svg>
+              <span class="opt-text"><b>Show each captain's rank</b><span>Puts a captain's rank, or another detail from your list, next to their name during the auction and in the results.</span></span>
+              <span class="switch"><input type="checkbox" data-opt-toggle="capinfo" aria-label="Show each captain's rank"><i></i></span>
+            </label>
+            <div class="opt-body" hidden>
+              <label class="field"><span>Which column should it come from?</span><select class="select" id="capinfo-col"></select>
+                <small class="muted">everyone in the auction sees this</small></label>
+              <table class="data adv-table capinfo-table">
+                <thead><tr><th>Captain</th><th id="capinfo-head"></th></tr></thead>
+                <tbody id="capinfo-list"></tbody>
+              </table>
+              <p class="opt-note" id="capinfo-note"></p>
+            </div>
+          </div>
+
           <!-- Own words -->
           <div class="opt-card" data-opt="words">
             <label class="opt-top">

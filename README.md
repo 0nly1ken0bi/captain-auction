@@ -45,6 +45,8 @@ Upload a CSV of players, add your captains, and run a live token auction: player
 - The server owns the clock, so bids can't be faked or sent late.
 - Every bid is tied to the player it was made for. If it arrives after that player has closed, it is refused and never counts for the next player.
 
+- **Captain's rank** (optional): show each captain's rank, or any other column from your list, next to their name during the auction, in the results and in the players CSV. It is filled in from the captain's row in the list, and the organiser can change it or type it in.
+
 ### Balancing options (all optional)
 
 | Option | What it does |

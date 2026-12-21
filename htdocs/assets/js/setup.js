@@ -18,6 +18,7 @@
     visible: [],
     captains: [],
     removeCaptains: true,
+    captainRows: {},   // list rows of captains, kept because saving takes captains off the list
     saved: null,
     step: 0,
     reached: 0
@@ -71,7 +72,7 @@
   }).catch(function (error) { fail(error.message); });
 
   function captainFromServer(c) {
-    return { id: c.id, name: c.name, team: c.team, color: c.color, bonus: c.bonus || 0, overdraft: c.overdraft || 0 };
+    return { id: c.id, name: c.name, team: c.team, color: c.color, bonus: c.bonus || 0, overdraft: c.overdraft || 0, info: c.info || '' };
   }
 
   function wholeNumber(value) {
@@ -113,6 +114,7 @@
     // Only people can captain a team or be a substitute.
     $('#remove-captains-label').hidden = !!kind;
     optCard('subs').hidden = !!kind;
+    optCard('capinfo').hidden = !!kind;
   }
 
   $$('#kind-switch button').forEach(function (card) {
@@ -255,6 +257,10 @@
     state.nameIndex = guessNameColumn();
     state.visible = guessVisible();
     state.idIndex = guessIdColumn();
+    // A new list: look the captains up again.
+    state.captainRows = {};
+    state.settings.captain_column = guessCaptainColumn();
+    state.captains.forEach(function (c) { c.info = undefined; });
     CA.toast(body.length + T(' players loaded'), 'good');
     renderPlayers();
   }
@@ -305,6 +311,9 @@
     state.nameIndex = remap[state.nameIndex] !== undefined ? remap[state.nameIndex] : 0;
     state.visible = state.visible.filter(function (i) { return remap[i] !== undefined; }).map(function (i) { return remap[i]; });
     state.idIndex = remap[state.idIndex] !== undefined ? remap[state.idIndex] : -1;
+    var info = state.settings.captain_column;
+    state.settings.captain_column = remap[info] !== undefined ? remap[info] : -1;
+    state.captainRows = {};
   }
 
   /** Same rule as guess_id_column() in engine.php: "ING Player ID", "Game ID", "UID", never Discord or contact columns. */
@@ -443,14 +452,17 @@
     if (!rows.length && state.step !== 2) return;
     state.captains = rows.map(function (row, i) {
       var prev = state.captains[i] || {};
+      var name = $('[data-field="name"]', row).value.trim();
       return {
         id: prev.id,
         color: prev.color,
-        name: $('[data-field="name"]', row).value.trim(),
+        name: name,
         team: $('[data-field="team"]', row).value.trim(),
         // Set on the rules step's Advanced tab.
         bonus: prev.bonus || 0,
-        overdraft: prev.overdraft || 0
+        overdraft: prev.overdraft || 0,
+        // A different person needs looking up again.
+        info: prev.name === name ? prev.info : undefined
       };
     });
   }
@@ -486,6 +498,33 @@
     });
   }
 
+  // ---- The detail shown next to each captain (usually their rank).
+
+  function captainRow(name) {
+    var key = name.toLowerCase();
+    return state.rows.filter(function (r) { return (r[state.nameIndex] || '').trim().toLowerCase() === key; })[0] || state.captainRows[key];
+  }
+
+  /** The column most likely to hold a rank ("Current Rank" before "Peak Rank"), or -1. */
+  function guessCaptainColumn() {
+    var ranks = state.labels.map(function (l, i) { return i; }).filter(function (i) {
+      return i !== state.nameIndex && /\brank|\btier\b|\bdivision\b|\belo\b|\bmmr\b|\brating\b/i.test(state.labels[i]);
+    });
+    var current = ranks.filter(function (i) { return /current|now|season/i.test(state.labels[i]); });
+    return current.length ? current[0] : (ranks.length ? ranks[0] : -1);
+  }
+
+  /** Fills in captains from the list. Keeps what the organiser typed, unless `all` (a different column was picked). */
+  function fillCaptainInfo(all) {
+    var col = state.settings.captain_column;
+    if (!(col >= 0)) return;
+    state.captains.forEach(function (c) {
+      if (!all && c.info !== undefined) return;
+      var row = c.name ? captainRow(c.name) : null;
+      c.info = row ? (row[col] || '').trim().slice(0, 80) : '';
+    });
+  }
+
   function poolRows() {
     if (!state.removeCaptains || isItems()) return state.rows;
     var names = state.captains.map(function (c) { return c.name.toLowerCase(); }).filter(Boolean);
@@ -515,7 +554,7 @@
 
   // ---- Advanced options: each is its own card with an on/off switch.
 
-  var OPTIONS = ['cap', 'overdraft', 'bonus', 'subs', 'keep', 'spend', 'pool', 'words', 'reject'];
+  var OPTIONS = ['cap', 'overdraft', 'bonus', 'subs', 'keep', 'spend', 'pool', 'capinfo', 'words', 'reject'];
   var adv = null;          // which options are switched on
   var rulesReady = false;  // the rules form has been filled at least once
 
@@ -531,6 +570,7 @@
       keep: st.free_fill === 0,
       spend: st.hold_back === 0,
       pool: !!st.player_list,
+      capinfo: !!st.captain_info,
       words: Object.keys(st.words).some(function (key) { return st.words[key]; }),
       reject: !!st.allow_reject
     };
@@ -540,7 +580,7 @@
   function bonusOf(c) { return getAdv().bonus ? (c.bonus || 0) : 0; }
 
   // Overdraft needs a max bid to go over. Substitutes fill empty spots at the end, so they need the free hand-out.
-  function optLocked(key) { return (key === 'overdraft' && !getAdv().cap) || (key === 'subs' && (getAdv().keep || isItems())); }
+  function optLocked(key) { return (key === 'overdraft' && !getAdv().cap) || (key === 'subs' && (getAdv().keep || isItems())) || (key === 'capinfo' && isItems()); }
   function optOn(key) { return getAdv()[key] && !optLocked(key); }
 
   function optCard(key) { return $('.opt-card[data-opt="' + key + '"]'); }
@@ -554,6 +594,10 @@
       a[key] = box.checked;
       if (key === 'cap' && !box.checked) a.overdraft = false;
       if (key === 'words' && !box.checked) { state.settings.words = {}; applyWords(); }
+      if (key === 'capinfo' && box.checked) {
+        if (!(state.settings.captain_column >= 0)) state.settings.captain_column = guessCaptainColumn();
+        state.captains.forEach(function (c) { if (!c.info) c.info = undefined; });
+      }
       if (box.checked) {
         var pct = $('[data-setting="max_bid_pct"]');
         var times = $('[data-setting="overdraft_max"]');
@@ -587,7 +631,34 @@
     $('#sub-needs').hidden = !a.keep;
     captainTable($('#bonus-list'), 'bonus', 'Bonus tokens');
     captainTable($('#od-list'), 'overdraft', 'Tokens they can go over by');
+    if (optOn('capinfo')) renderCaptainInfo();
   }
+
+  function renderCaptainInfo() {
+    fillCaptainInfo(false);
+    var col = state.settings.captain_column;
+    var select = CA.clear($('#capinfo-col'));
+    state.labels.forEach(function (label, i) {
+      if (i !== state.nameIndex) select.appendChild(el('option', { value: i, selected: i === col }, label));
+    });
+    select.appendChild(el('option', { value: -1, selected: !(col >= 0) }, 'None, I\'ll type it in'));
+    $('#capinfo-head').textContent = col >= 0 ? state.labels[col] : 'What to show';
+    var body = CA.clear($('#capinfo-list'));
+    state.captains.forEach(function (c) {
+      var input = el('input.input', { type: 'text', maxlength: 80, value: c.info || '', 'aria-label': 'What to show for ' + (c.name || T('captain')) });
+      input.addEventListener('input', function () { c.info = input.value.trim(); optionNotes(); });
+      body.appendChild(el('tr',
+        el('td', el('span.swatch', { style: c.color ? { '--team': c.color } : null }), c.name || '(no name)'),
+        el('td', input)));
+    });
+  }
+
+  $('#capinfo-col').addEventListener('change', function () {
+    state.settings.captain_column = Number(this.value);
+    fillCaptainInfo(true);
+    renderCaptainInfo();
+    optionNotes();
+  });
 
   /** One row per captain with a number box for `field`. */
   function captainTable(body, field, label) {
@@ -637,6 +708,7 @@
     st.sub_column = optOn('subs') && subValue !== '' ? Number(subValue) : -1;
     st.allow_reject = a.reject ? 1 : 0;
     st.player_list = a.pool ? 1 : 0;
+    st.captain_info = optOn('capinfo') ? 1 : 0;
     st.free_fill = a.keep ? 0 : 1;
     st.hold_back = a.spend ? 0 : 1;
   }
@@ -667,6 +739,8 @@
       select.appendChild(el('option', { value: i, selected: i === sub }, label));
     });
     $('#overdraft-penalty').value = state.settings.overdraft_penalty || '';
+    var infoCol = state.settings.captain_column;
+    if (typeof infoCol !== 'number' || infoCol >= state.labels.length || infoCol === state.nameIndex) state.settings.captain_column = -1;
     getAdv();
     if (!(state.settings.max_bid_pct >= 1)) $('[data-setting="max_bid_pct"]').value = 25;
     if (!(state.settings.overdraft_max >= 1)) $('[data-setting="overdraft_max"]').value = 1;
@@ -733,6 +807,8 @@
     $('#sub-note').textContent = typeof sub === 'number' && sub >= 0
       ? pool.filter(function (r) { return isYes(r[sub]); }).length + ' of ' + pool.length + T(' players said yes.')
       : '';
+    var blank = state.captains.filter(function (c) { return c.name && !c.info; }).map(function (c) { return c.name; });
+    $('#capinfo-note').textContent = blank.length ? 'Nothing to show yet for ' + blank.join(', ') + '. You can type it in.' : '';
     advancedBadge();
   }
 
@@ -741,6 +817,7 @@
   function payload() {
     readCaptains();
     readSettings();
+    if (optOn('capinfo')) fillCaptainInfo(false);
     return {
       title: state.title,
       mode: state.mode,
@@ -748,12 +825,14 @@
       columns: { labels: state.labels, name_index: state.nameIndex, visible: state.visible, id_index: state.idIndex },
       players: poolRows().map(function (r) { return { cells: r }; }),
       captains: state.captains.map(function (c) {
-        return { id: c.id, name: c.name, team: c.team, bonus: bonusOf(c), overdraft: state.settings.overdraft_max > 0 ? (c.overdraft || 0) : 0 };
+        return { id: c.id, name: c.name, team: c.team, bonus: bonusOf(c), overdraft: state.settings.overdraft_max > 0 ? (c.overdraft || 0) : 0, info: c.info || '' };
       })
     };
   }
 
   function save() {
+    // Saving takes captains off the list, so keep their rows in case the organiser picks another column.
+    state.captains.forEach(function (c) { var row = c.name && captainRow(c.name); if (row) state.captainRows[c.name.toLowerCase()] = row; });
     return CA.api('save_setup', { id: params.id, key: params.key, body: payload() }).then(function (data) {
       state.saved = data.setup;
       state.settings = data.setup.settings || state.settings;

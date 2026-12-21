@@ -69,7 +69,8 @@
       if (c.overdrafts_used) notes.push(c.overdrafts_used + ' overdraft' + (c.overdrafts_used === 1 ? '' : 's') + ' used (' + CA.num(c.overdraft_used) + ' tokens over the cap)');
       teams.appendChild(el('div.team', { style: { '--team': c.color } },
         el('div.team-head',
-          el('div.grow', el('div.team-name', c.team), el('div.team-captain', c.name)),
+          el('div.grow', el('div.team-name', c.team), el('div.team-captain', c.name),
+            c.info ? el('div.team-info', h.auction.captain_label ? h.auction.captain_label + ' ' : '', el('b', c.info)) : null),
           el('div.team-tokens', CA.num(captainStart(c) - c.tokens), el('small', 'SPENT · ' + CA.num(c.tokens) + ' LEFT'))),
         notes.length ? el('div.tiny.muted.team-note', notes.join(' · ')) : null,
         c.overdrafts_used && st.overdraft_penalty ? el('div.small.team-penalty', 'Penalty' + (c.overdrafts_used > 1 ? ' ×' + c.overdrafts_used : '') + ': ' + st.overdraft_penalty) : null,
@@ -109,7 +110,9 @@
     setButton('#dl-players', T('Players and teams (CSV)'), function () {
       var labels = h.columns.labels.map(function (l, i) { return { label: l, index: i }; })
         .filter(function (x) { return x.label && x.index !== h.columns.name_index; });
-      var rows = [[T('Player'), 'Status', T('Team'), T('Captain'), 'Price', 'Overdraft', 'Round', 'Acquired', T('Team penalty')].concat(labels.map(function (x) { return x.label; }))];
+      // The captain's rank (or whatever the organiser chose to show), only when that option is on.
+      var info = st.captain_info ? [T('Captain') + ': ' + (h.auction.captain_label || 'details')] : [];
+      var rows = [[T('Player'), 'Status', T('Team'), T('Captain'), 'Price', 'Overdraft', 'Round', 'Acquired', T('Team penalty')].concat(info, labels.map(function (x) { return x.label; }))];
       h.players.slice().sort(function (a, b) {
         var ta = captains[a.captain] ? captains[a.captain].team : '~';
         var tb = captains[b.captain] ? captains[b.captain].team : '~';
@@ -117,7 +120,7 @@
       }).forEach(function (p) {
         var c = captains[p.captain] || {};
         rows.push([p.name, T(STATUS[p.status] || p.status), c.team || '', c.name || '', p.price === null ? '' : p.price, p.overdraft || '', p.round || '', p.acquired ? new Date(p.acquired).toISOString() : '', teamPenalty(captains[p.captain])]
-          .concat(labels.map(function (x) { return p.cells[x.index] || ''; })));
+          .concat(st.captain_info ? [c.info || ''] : [], labels.map(function (x) { return p.cells[x.index] || ''; })));
       });
       CA.download(slug + '-players.csv', CSV.stringify(rows), 'text/csv;charset=utf-8');
     });

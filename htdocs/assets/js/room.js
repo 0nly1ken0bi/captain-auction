@@ -1105,7 +1105,8 @@
         ? el('div.small.team-penalty', 'Penalty' + (c.overdrafts_used > 1 ? ' ×' + c.overdrafts_used : '') + ': ' + st.overdraft_penalty) : null;
       var team = el('div.team', { style: teamStyle(c) },
         el('div.team-head',
-          el('div.grow', el('div.team-name', c.team), el('div.team-captain', c.name)),
+          el('div.grow', el('div.team-name', c.team), el('div.team-captain', c.name),
+            c.info ? el('div.team-info', S.auction.captain_label ? S.auction.captain_label + ' ' : '', el('b', c.info)) : null),
           el('div.team-tokens', CA.num(c.tokens), el('small', live ? 'TOKENS LEFT' : 'SPENT ' + CA.num(spent)))),
         el('div.team-bar', el('i', { style: { width: Math.max(0, Math.min(100, c.tokens / start * 100)) + '%' } })),
         notes.length ? el('div.tiny.muted.team-note', notes.join(' · ')) : null,

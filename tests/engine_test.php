@@ -336,6 +336,28 @@ start_auction($id);
 check(state($id)['auction']['status'] === 'live', 'starts once everyone is ready');
 expect_error(fn () => set_captain_ready($id, $alpha, true), 'already started', 'no ready-up after the start');
 
+// ------------------------------------------------------------------ a detail (rank) next to each captain
+$infoInput = fn (array $settings) => [
+    'title' => 'Captain rank', 'settings' => $settings + ['start_tokens' => 100, 'team_size' => 1, 'min_bid' => 10],
+    'columns' => ['labels' => ['Name', 'Current Rank'], 'name_index' => 0, 'visible' => [1]],
+    'players' => [['cells' => ['P1', 'Gold']], ['cells' => ['P2', 'Silver']]],
+    'captains' => [['name' => 'Alpha', 'info' => 'Gold 2'], ['name' => 'Bravo', 'info' => str_repeat('x', 200)]],
+];
+$infoId = create_auction('Captain rank')['id'];
+$setup = save_setup($infoId, $infoInput(['captain_info' => 1, 'captain_column' => 1]));
+check($setup['captains'][0]['info'] === 'Gold 2' && mb_strlen($setup['captains'][1]['info']) === 80, 'setup keeps each captain\'s detail, cut to 80 characters');
+$s = state($infoId, $setup['captains'][1]['id']);
+check($s['captains'][0]['info'] === 'Gold 2' && $s['auction']['captain_label'] === 'Current Rank', 'everyone sees the detail and what it is called');
+$h = auction_history($infoId, organiser());
+check($h['captains'][0]['info'] === 'Gold 2' && $h['auction']['captain_label'] === 'Current Rank', 'the results have it too');
+$input = $infoInput(['captain_info' => 1, 'captain_column' => 7]);
+$input['captains'][0] = ['id' => $setup['captains'][0]['id'], 'name' => 'Alpha', 'info' => 'Gold 1'];
+save_setup($infoId, $input);
+$s = state($infoId);
+check($s['captains'][0]['info'] === 'Gold 1' && $s['auction']['captain_label'] === '', 'saving again updates it; a column that is not there means no label');
+save_setup($infoId, $infoInput(['captain_column' => 1]));
+check(state($infoId)['captains'][0]['info'] === '' && state($infoId)['auction']['captain_label'] === '' && auction_history($infoId, organiser())['captains'][0]['info'] === '', 'off by default: nothing is sent');
+
 // ------------------------------------------------------------------ bonus tokens, max-bid cap, overdraft, reject
 $rules = ['start_tokens' => 100, 'team_size' => 2, 'min_bid' => 10, 'increment' => 5, 'max_bid_pct' => 30, 'overdraft_max' => 1, 'overdraft_penalty' => 'Loses a map vote', 'allow_reject' => 1];
 [$created, $setup] = setup_auction('live', 6, $rules, [
