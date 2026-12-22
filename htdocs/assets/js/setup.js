@@ -979,7 +979,57 @@
     fillLinks($('#link-list'));
     renderReady();
     watchReady();
+    loadOrgPick();
   }
+
+  // ------------------------------------------------------------ the organiser's player list (Links step)
+  // The same list captains star from on their links, with the same search, sorting and filters, but no stars.
+  // Sorting and filters are remembered under the same key as the organiser's list in the room.
+
+  var orgPool = null;
+
+  function loadOrgPick() {
+    var list = $('#orgpick-list');
+    $('#orgpick-sub').textContent = T(state.settings.player_list
+      ? 'Every player you added. Captains see this same list on their links to star who they want, without the contact columns (the game ID column is the exception). Tap a player for their details.'
+      : 'Every player you added. Only you can see this list, because Player list for captains is off. Tap a player for their details.');
+    if (!orgPool) { CA.clear(list); list.appendChild(el('p.empty', T('Loading players...'))); }
+    CA.Pool.load(params.id, params.key).then(function (pool) {
+      orgPool = pool;
+      renderOrgPick();
+    }).catch(function () {
+      orgPool = null;
+      CA.clear(list);
+      list.appendChild(el('p.empty', T('The player list could not be loaded. Reload the page to try again.')));
+    });
+  }
+
+  function renderOrgPick() {
+    var pool = orgPool;
+    if (!pool) return;
+    var list = $('#orgpick-list');
+    orgTools.update(pool);
+    var opened = CA.Pool.openNames(list);
+    CA.clear(list);
+    var caps = CA.Pool.captainsById(pool);
+    var found = CA.Pool.filter(pool, $('#orgpick-search').value, 'all');
+    var shown = orgTools.apply(found);
+    shown.forEach(function (p) { list.appendChild(CA.Pool.card(pool, p, { captains: caps, open: !!opened[p.name] })); });
+    $('#orgpick-shown').textContent = shown.length < pool.players.length ? 'Showing ' + shown.length + ' of ' + pool.players.length : '';
+    if (!shown.length) {
+      list.appendChild(el('p.empty', !pool.players.length ? T('No players yet. Add them on the Players step.')
+        : found.length ? T('No players match your filters.')
+        : T('No players match that search.')));
+    }
+  }
+
+  var orgTools = CA.Pool.tools({
+    sort: $('#orgpick-sort'), dir: $('#orgpick-dir'), filtersBtn: $('#orgpick-filters-btn'), reset: $('#orgpick-reset'), box: $('#orgpick-filters'),
+    prefix: 'orgpick',
+    storageKey: function () { return 'ca-pick-' + params.id + '-org'; },
+    onChange: renderOrgPick
+  });
+  $('#orgpick-search').addEventListener('input', renderOrgPick);
 
   // ------------------------------------------------------------ ready-up (captains press Ready in their room)
 

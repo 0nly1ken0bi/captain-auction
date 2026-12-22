@@ -389,6 +389,28 @@ page_start('Set up', 'setup');
       <button type="button" class="btn btn-good btn-lg btn-block" id="start-btn">Start the auction</button>
     </section>
 
+    <!-- Step 5: the player list, the same one captains star from on their links, with the same sort and filters -->
+    <section class="card card-tight stack" data-panel="4" id="orgpick-card" hidden>
+      <div class="card-head">
+        <div class="grow">
+          <h2 class="section-title">Player list</h2>
+          <p class="muted small" id="orgpick-sub"></p>
+        </div>
+      </div>
+      <div class="pick-tools">
+        <input class="input" type="search" id="orgpick-search" placeholder="Search players..." aria-label="Search players" autocomplete="off">
+      </div>
+      <div class="pick-tools pick-order">
+        <label class="pick-sort"><span class="small muted">Sort by</span><select class="input" id="orgpick-sort"></select></label>
+        <button type="button" class="btn btn-sm" id="orgpick-dir"></button>
+        <button type="button" class="btn btn-sm" id="orgpick-filters-btn" aria-expanded="false" aria-controls="orgpick-filters">Filters</button>
+        <button type="button" class="btn btn-sm" id="orgpick-reset" hidden>Reset</button>
+        <span class="tiny muted" id="orgpick-shown" role="status"></span>
+      </div>
+      <div class="pick-filters" id="orgpick-filters" hidden></div>
+      <div class="flyer-grid pick-grid" id="orgpick-list" aria-live="polite"></div>
+    </section>
+
     <div class="wizard-foot" id="wizard-foot" hidden>
       <button type="button" class="btn" id="back-btn">Back</button>
       <button type="button" class="btn btn-primary" id="next-btn">Next</button>
@@ -396,4 +418,4 @@ page_start('Set up', 'setup');
   </div>
 </main>
 <?php
-page_end(['csv.js', 'setup.js']);
+page_end(['csv.js', 'pool.js', 'setup.js']);
