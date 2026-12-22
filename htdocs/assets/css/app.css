@@ -514,6 +514,49 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 .room-main { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .room-side { display: flex; flex-direction: column; gap: var(--sp-4); }
 @media (min-width: 1000px) { .room-side { position: sticky; top: 76px; } }
+/* The player on the block and the bid box. With "always show the player list" on they stay in view while the
+   activity feed scrolls under them (big enough screens only: on a phone the pinned list already takes the bottom). */
+.room-focus { display: flex; flex-direction: column; gap: var(--sp-4); }
+@media (min-width: 1000px) and (min-height: 700px) {
+  /* The main column runs the full height of the row (the teams can be taller), so the stage has room to stay put. */
+  body.pool-always .room { align-items: stretch; }
+  body.pool-always .room-side { align-self: start; }
+  body.pool-always .room-focus {
+    position: sticky; top: 64px; z-index: 4;
+    padding-top: var(--sp-3); margin-top: calc(-1 * var(--sp-3)); background: var(--bg);
+    box-shadow: 0 var(--sp-3) var(--sp-3) calc(-1 * var(--sp-3)) var(--bg);
+  }
+  /* Compact while pinned, so most of the screen is left for scrolling the player list. */
+  body.pool-always .room-focus { gap: var(--sp-3); }
+  body.pool-always .stage { padding: var(--sp-4); }
+  body.pool-always .stage-grid { gap: var(--sp-3); align-items: start; }
+  body.pool-always .player-name { font-size: 2rem; }
+  body.pool-always .player-fields { margin-top: var(--sp-2); }
+  body.pool-always .clock { width: 84px; height: 84px; }
+  body.pool-always .clock-num { font-size: 1.6rem; }
+  body.pool-always .clock-num small { font-size: 0.55rem; margin-top: 2px; }
+  body.pool-always .top-bid { margin-top: var(--sp-3); padding: var(--sp-2) var(--sp-3); gap: var(--sp-3); }
+  body.pool-always .top-bid-amount { font-size: 1.6rem; }
+  body.pool-always .tie-banner { margin-top: var(--sp-3); padding: var(--sp-2) var(--sp-3); }
+  body.pool-always #bid-card { padding-top: var(--sp-3); padding-bottom: var(--sp-3); }
+  /* The bid box on two rows: the step buttons, then the amount, Max bid and Pass side by side. */
+  body.pool-always .bid-panel { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--sp-2); align-items: stretch; }
+  body.pool-always .bid-panel > * { grid-column: 1 / -1; }
+  body.pool-always .bid-panel > .bid-custom { grid-column: 1; }
+  body.pool-always .bid-panel > .btn-max { grid-column: 2; }
+  body.pool-always .bid-panel > .btn-pass { grid-column: 3; }
+  body.pool-always .bid-panel .input-lg, body.pool-always .bid-panel .btn-lg { min-height: 44px; height: 44px; }
+  body.pool-always .bid-step { min-height: 38px; height: 38px; }
+}
+.btn-list-page { gap: 6px; }
+.btn-list-page[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
+.settings-file { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.tie-banner {
+  margin-top: var(--sp-4); padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--warn); border-radius: var(--r); background: var(--warn-soft);
+}
+.tie-banner b { display: block; color: var(--warn); }
+.tie-banner p { margin-top: 4px; }
 
 .room-head { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; justify-content: space-between; }
 .room-title { font-size: 1.15rem; font-weight: 800; text-transform: var(--title-transform); letter-spacing: var(--title-spacing); }
@@ -816,13 +859,12 @@ body.drawer-lock { overflow: hidden; }
 .pcard[open] { border-color: var(--line-strong); }
 .pcard[open] .pcard-sum { padding-bottom: var(--sp-2); }
 
-.pcard-team {
-  display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap;
-  padding-top: 6px; border-top: 1px dashed var(--line); font-size: 0.85rem;
-}
-.pcard-team .swatch { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; background: var(--team); }
-.pcard-team-name { font-weight: 700; color: var(--ink); }
-.pcard-price { margin-left: auto; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Drafted: the team and price sit in the badge, so a drafted tile is no taller than the others. A long team name is cut short. */
+.pcard-foot .pchip-team { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.pchip-team:not(.pchip-mine) { background: color-mix(in srgb, var(--team, var(--accent)) 18%, transparent); color: var(--ink); }
+.pchip-team .swatch { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: var(--team); }
+.pchip-team-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pchip-price { flex: 0 0 auto; opacity: 0.75; font-variant-numeric: tabular-nums; }
 
 .pchip {
   flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px;
@@ -838,7 +880,8 @@ body.drawer-lock { overflow: hidden; }
 .pchip-mine { background: var(--accent-soft); color: var(--accent); }
 
 .pcard-up { border-color: var(--bad); box-shadow: 0 0 0 3px var(--bad-soft); }
-.pcard-sold { border-top: 3px solid var(--team, var(--line-strong)); }
+/* Team colour along the top, drawn inside the tile so it adds no height. */
+.pcard-sold { box-shadow: inset 0 3px 0 var(--team, var(--line-strong)); }
 .pcard-sold .pcard-name { color: var(--ink-2); }
 .pcard-undrafted { opacity: 0.6; }
 .pcard-mine { background: color-mix(in srgb, var(--team, var(--accent)) 8%, var(--surface-2)); }
@@ -879,6 +922,9 @@ body.drawer-lock { overflow: hidden; }
 .flyer-grid { display: grid; gap: var(--sp-3); grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); align-items: start; }
 .flyer-grid .empty { grid-column: 1 / -1; }
 .flyer-grid .pcard { background: var(--surface); }
+/* Sort and filter controls on the flyer: a gap before the cards. */
+.flyer-order { margin-bottom: var(--sp-3); }
+#flyer-filters { margin-bottom: var(--sp-3); }
 
 /* Flyer link on the setup Links step: its own block under the captain links. */
 .flyer-share {
@@ -914,8 +960,8 @@ body.drawer-lock { overflow: hidden; }
 .pick-tools .input { flex: 1 1 220px; }
 .pick-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
 /* Room for two details even when a player has fewer, so every closed tile is the same height. */
-.pick-grid .pcard-peek { grid-auto-rows: 1.25rem; min-height: calc(2.5rem + 2px); align-content: start; }
-.pick-grid .pcard-peek-item { line-height: 1.25rem; }
+.pick-grid .pcard-peek, #flyer-grid .pcard-peek { grid-auto-rows: 1.25rem; min-height: calc(2.5rem + 2px); align-content: start; }
+.pick-grid .pcard-peek-item, #flyer-grid .pcard-peek-item { line-height: 1.25rem; }
 .pick-sort { display: flex; align-items: center; gap: var(--sp-2); flex: 0 1 280px; min-width: 0; }
 .pick-sort > span { white-space: nowrap; }
 .pick-order .pick-sort .input { flex: 1 1 0; min-width: 0; min-height: 40px; padding-block: 6px; text-overflow: ellipsis; }

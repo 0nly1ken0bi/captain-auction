@@ -35,13 +35,18 @@ page_start('Auction', 'room');
 
     <div class="room mt-3" id="room-live">
       <div class="room-main">
-        <section class="stage" id="stage" aria-live="polite"></section>
-        <!-- Before the start: the captain's own player list, where they star who they want (shared list only) -->
+        <!-- The player on the block and the bid box. With "always show the player list" on, these stay in view while the page scrolls. -->
+        <div class="room-focus" id="room-focus">
+          <section class="stage" id="stage" aria-live="polite"></section>
+          <section class="card card-tight" id="bid-card" hidden></section>
+        </div>
+        <!-- Before the start: the captain's own player list, where they star who they want (shared list only).
+             With "always show the player list" on, it stays here for everyone while the auction runs. -->
         <section class="card card-tight stack" id="pick-card" hidden>
           <div class="card-head">
             <div class="grow">
-              <h2 class="section-title">Pick the players you want</h2>
-              <p class="muted small">Star the players you want to keep an eye on. Once the auction starts, your <b>Players</b> list shows only them. Only you can see your stars, and you can change them until the start.</p>
+              <h2 class="section-title" id="pick-title">Pick the players you want</h2>
+              <p class="muted small" id="pick-sub">Star the players you want to keep an eye on. Once the auction starts, your <b>Players</b> list shows only them. Only you can see your stars, and you can change them at any time.</p>
             </div>
             <span class="pill pill-accent" id="pick-count"></span>
           </div>
@@ -49,6 +54,7 @@ page_start('Auction', 'room');
             <input class="input" type="search" id="pick-search" placeholder="Search players..." aria-label="Search players" autocomplete="off">
             <div class="seg" id="pick-filter" role="group" aria-label="Show">
               <button type="button" data-filter="all" aria-pressed="true">All</button>
+              <button type="button" data-filter="available" aria-pressed="false" hidden>Available</button>
               <button type="button" data-filter="starred" aria-pressed="false">★ Starred</button>
             </div>
           </div>
@@ -62,7 +68,6 @@ page_start('Auction', 'room');
           <div class="pick-filters" id="pick-filters" hidden></div>
           <div class="flyer-grid pick-grid" id="pick-list" aria-live="polite"></div>
         </section>
-        <section class="card card-tight" id="bid-card" hidden></section>
         <section class="card card-tight" id="feed-card">
           <div class="card-head"><h2 class="section-title">Activity</h2><span class="tiny muted" id="feed-count"></span></div>
           <ul class="feed" id="feed"></ul>

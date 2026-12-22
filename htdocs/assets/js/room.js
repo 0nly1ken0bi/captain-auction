@@ -252,6 +252,7 @@
     // Pinned last time: open the list again once (closing it afterwards sticks until the next visit).
     if (!pinRestored && poolPinned && !poolOpen && settings().player_list && !pickShown() && S.auction.status !== 'finished') openPool(true);
     if (settings().player_list && !pickShown()) pinRestored = true;
+    applyPin();
     renderOrgBar();
     if (S.auction.status === 'finished') {
       renderFinished();
@@ -283,8 +284,16 @@
 
     var actions = CA.clear($('#room-actions'));
     var mine = me();
+    // The organiser chose "Always show the player list": each screen can still hide it or bring it back.
+    if (listAvailable()) {
+      actions.appendChild(el('button.btn.btn-sm.btn-list-page', {
+        type: 'button', 'aria-pressed': listHidden ? 'false' : 'true', 'aria-controls': 'pick-card', onclick: toggleListOnPage,
+        title: listHidden ? 'Show the player list on the page, under the auction' : 'Hide the player list from the page'
+      }, CA.svg(CA.icons.list, 16), T(listHidden ? ' List on page: off' : ' List on page: on')));
+    }
     // Before the start a captain picks from the list right on the page, so the drawer button waits for the start.
-    if (settings().player_list && !pickShown()) {
+    // From the start it is always there, also while the list is on the page.
+    if (settings().player_list && !pickSetup()) {
       actions.appendChild(el('button.btn.btn-sm.btn-players', {
         type: 'button', 'aria-controls': 'pool-drawer', 'aria-expanded': poolOpen ? 'true' : 'false', onclick: function () { openPool(true); }
       }, CA.svg(CA.icons.list, 16), T(' Players')));
@@ -337,8 +346,9 @@
   var poolFilter = 'available';
   var poolReturnFocus = null;
 
-  // Starred players: the captain's own shortlist, picked on their player list before the start and saved
-  // on the server (so it follows them to any device). The live drawer lists only these players.
+  // Starred players: the captain's own shortlist, picked on their player list (before the start, and during the
+  // auction while the list is kept on the page) and saved on the server, so it follows them to any device.
+  // The live drawer lists only these players.
   var starSaves = 0;                  // saves in flight: a refresh must not undo a tap that is still saving
   var starQueue = Promise.resolve();  // saves go out one at a time, each with the latest list
   function starSet() {
@@ -351,6 +361,9 @@
     var at = pool.starred.indexOf(name);
     if (at >= 0) pool.starred.splice(at, 1); else pool.starred.push(name);
     renderPick();
+    // During the auction the Players panel lists the starred players, and the player on the block shows a star.
+    if (poolOpen) renderPool();
+    markStarredLot();
     // The list was rebuilt: put focus back on the same star.
     $$('#pick-list .pcard-star').forEach(function (b) {
       if (b.parentNode.querySelector('.pcard-name').textContent === name) b.focus();
@@ -375,9 +388,32 @@
   var poolPinned = false;
   try { poolPinned = localStorage.getItem(PIN_KEY) === '1'; } catch (e) { /* storage off: not pinned */ }
 
+  // "Always show the player list" (pool_always): while the auction runs, the pick list from before the start
+  // stays on the page under the auction, and the auction stays pinned at the top while it scrolls.
+  // Each screen can hide it with the "List on page" switch in the header (remembered in this browser, per auction).
+  var LIST_KEY = 'ca-list-hidden-' + params.id;
+  var listHidden = false;
+  try { listHidden = localStorage.getItem(LIST_KEY) === '1'; } catch (e) { /* storage off: shown */ }
+  function listAvailable() {
+    return !!(S && settings().player_list && settings().pool_always && (S.auction.status === 'live' || S.auction.status === 'paused'));
+  }
+  function poolAlways() { return listAvailable() && !listHidden; }
+  function toggleListOnPage() {
+    listHidden = !listHidden;
+    try { localStorage.setItem(LIST_KEY, listHidden ? '1' : '0'); } catch (e) { /* not remembered, still works now */ }
+    renderHead();
+    applyPin();
+    renderPick();
+    if (!listHidden) refreshPool(false);
+    var btn = $('.btn-list-page');
+    if (btn) btn.focus();
+  }
+  function pinnedNow() { return poolPinned; }
+
   function applyPin() {
     var drawer = $('#pool-drawer');
-    var pinned = poolPinned && poolOpen;
+    var pinned = pinnedNow() && poolOpen;
+    document.body.classList.toggle('pool-always', poolAlways());
     $('#pool-scrim').hidden = !poolOpen || pinned;
     drawer.classList.toggle('pinned', pinned);
     drawer.setAttribute('role', pinned ? 'complementary' : 'dialog');
@@ -406,7 +442,7 @@
     if (open) poolReturnFocus = document.activeElement;
     if (S) renderHead();
     if (open) {
-      if (!poolPinned) $('#pool-close').focus();
+      if (!pinnedNow()) $('#pool-close').focus();
       renderPool();
       refreshPool(true);
     } else {
@@ -443,12 +479,13 @@
     // Captains see only the players they starred before the start; the organiser sees everyone.
     var mine = me();
     var starred = starSet();
+    var onlyStarred = !!mine;
     // Plus the captain's own drafted players, starred or not: that is where they find their Discord and other details.
-    var view = mine ? { players: pool.players.filter(function (p) { return starred[p.name] || p.captain === mine.id; }), captains: pool.captains } : pool;
+    var view = onlyStarred ? { players: pool.players.filter(function (p) { return starred[p.name] || p.captain === mine.id; }), captains: pool.captains } : pool;
     var counts = CA.Pool.counts(view);
-    $('#pool-eyebrow').textContent = T(mine ? '★ Your starred players' : 'Player pool');
+    $('#pool-eyebrow').textContent = T(onlyStarred ? '★ Your starred players' : 'Player pool');
     var starCount = mine ? view.players.filter(function (p) { return starred[p.name]; }).length : 0;
-    $('#pool-counts').textContent = mine
+    $('#pool-counts').textContent = onlyStarred
       ? starCount + ' starred · ' + counts.available + ' still available · ' + counts.drafted + T(' drafted')
       : counts.total + T(' players · ') + counts.available + ' available · ' + counts.drafted + T(' drafted');
     $$('#pool-filter [data-filter]').forEach(function (b) {
@@ -466,7 +503,10 @@
       list.appendChild(card);
     });
     if (!shown.length) {
-      var emptyText = mine && !view.players.length ? 'You did not star any players before the auction started. Stars are picked on your captain link before the start.'
+      // With the list kept on the page, captains can still star players there; otherwise stars were picked before the start.
+      var emptyText = onlyStarred && !view.players.length
+        ? (settings().pool_always ? 'No starred players yet. Tap ☆ next to a name on the player list on the page.'
+          : 'You did not star any players before the auction started. Stars are picked on your captain link before the start.')
         : $('#pool-search').value.trim() ? 'No players match that search.'
         : poolFilter === 'drafted' ? 'None of these players have been drafted yet.' : 'No players left here.';
       list.appendChild(el('p.empty', T(emptyText)));
@@ -486,14 +526,34 @@
 
   var pickFilter = 'all';
 
-  function pickShown() {
+  // Before the start: captains star who they want. With "always show the player list" on, the same list
+  // stays on the page while the auction runs, for the organiser too (captains can keep starring; the organiser sees no stars).
+  function pickSetup() {
     return !!(S && S.auction.status === 'setup' && settings().player_list && me());
   }
+  function pickShown() { return pickSetup() || poolAlways(); }
+
+  var pickMode = null;  // 'setup' or 'live': the headings and filter buttons only change when this does
 
   function renderPick() {
     var card = $('#pick-card');
     card.hidden = !pickShown();
     if (card.hidden) return;
+    var live = !pickSetup();
+    var mine = me();
+    if (pickMode !== (live ? 'live' : 'setup')) {
+      pickMode = live ? 'live' : 'setup';
+      $('#pick-title').textContent = T(live ? 'Players' : 'Pick the players you want');
+      if (live) {
+        $('#pick-sub').textContent = T(mine
+          ? 'Every player, and who has been drafted so far. Tap ☆ to star a player you want, or ★ to remove it. Only you can see your stars. Tap a player for their details.'
+          : 'Every player, and who has been drafted so far. Tap a player for their details.');
+        if (pickFilter === 'all') pickFilter = 'available';
+      }
+      $('#pick-filter [data-filter="available"]').hidden = !live;
+      $('#pick-filter [data-filter="starred"]').hidden = live && !mine;
+      if (!mine && pickFilter === 'starred') pickFilter = 'available';
+    }
     var list = $('#pick-list');
     if (!pool) {
       if (!list.firstChild) list.appendChild(el('p.empty', T('Loading players...')));
@@ -502,136 +562,54 @@
     }
     var starred = starSet();
     var starCount = pool.starred ? pool.starred.length : 0;
+    var counts = CA.Pool.counts(pool);
+    $('#pick-count').hidden = live && !mine;
     $('#pick-count').textContent = '★ ' + starCount + ' starred';
     $$('#pick-filter [data-filter]').forEach(function (b) {
       var f = b.getAttribute('data-filter');
       b.setAttribute('aria-pressed', f === pickFilter ? 'true' : 'false');
-      b.textContent = CA.Pool.filterText(f, f === 'starred' ? starCount : pool.players.length);
+      b.textContent = CA.Pool.filterText(f, f === 'starred' ? starCount : f === 'available' ? counts.available : pool.players.length);
     });
-    renderPickTools();
+    pickTools.update(pool);
     var opened = CA.Pool.openNames(list);
     CA.clear(list);
     var caps = CA.Pool.captainsById(pool);
-    var found = CA.Pool.filter(pool, $('#pick-search').value, pickFilter === 'starred' ? 'starred' : 'all', starred);
-    var shown = CA.Pool.sort(CA.Pool.match(found, pickView.filters), pickView.sort, pickView.desc);
+    var found = CA.Pool.filter(pool, $('#pick-search').value, pickFilter, starred);
+    var shown = pickTools.apply(found);
+    var onBlock = live && S.lot && S.lot.status === 'open' ? S.lot.player.name : null;
     shown.forEach(function (p) {
-      list.appendChild(CA.Pool.card(pool, p, { captains: caps, starred: !!starred[p.name], onStar: toggleStar, open: !!opened[p.name] }));
+      // Captains can star and unstar at any time until the end; the organiser sees the list without stars.
+      var card = mine
+        ? CA.Pool.card(pool, p, { captains: caps, myCaptain: mine.id, starred: !!starred[p.name], onStar: toggleStar, open: !!opened[p.name] })
+        : CA.Pool.card(pool, p, { captains: caps, open: !!opened[p.name] });
+      if (p.name === onBlock) card.classList.add('pcard-onblock');
+      list.appendChild(card);
     });
     $('#pick-shown').textContent = shown.length < pool.players.length ? 'Showing ' + shown.length + ' of ' + pool.players.length : '';
     if (!shown.length) {
       list.appendChild(el('p.empty', found.length ? T('No players match your filters.')
-        : $('#pick-search').value.trim() ? T('No players match that search.') : T('No starred players yet. Tap ☆ next to a name.')));
+        : $('#pick-search').value.trim() ? T('No players match that search.')
+        : pickFilter === 'available' ? T('No players left to bid on.')
+        : T('No starred players yet. Tap ☆ next to a name.')));
     }
   }
 
-  // Each captain's own sorting and filters: any column they can see. Remembered in their browser, per captain link.
-  var pickView = null;        // { sort: column label or '' for the name, desc, filters: { label: [values] | text } }
-  var pickColumnsKey = null;  // the controls are only rebuilt when the columns change, so a refresh never closes them
-
-  function pickViewKey() { return 'ca-pick-' + params.id + '-' + me().id; }
-
-  function loadPickView(columns) {
-    var saved = null;
-    try { saved = JSON.parse(localStorage.getItem(pickViewKey())); } catch (e) { /* nothing saved */ }
-    saved = pickView || saved || {};
-    var filters = {}, sort = '';
-    columns.forEach(function (c) {
-      if (saved.sort === c.label) sort = c.label;
-      var want = (saved.filters || {})[c.label];
-      if (c.choices && Array.isArray(want)) {
-        want = want.filter(function (v) { return c.choices.indexOf(v) >= 0; });
-        if (want.length) filters[c.label] = want;
-      } else if (!c.choices && typeof want === 'string' && want.trim()) filters[c.label] = want;
-    });
-    pickView = { sort: sort, desc: !!saved.desc, filters: filters };
-  }
-
-  function pickViewChanged() {
-    try { localStorage.setItem(pickViewKey(), JSON.stringify(pickView)); } catch (e) { /* not remembered, still works now */ }
-    renderPick();
-  }
-
-  function setPickFilter(label, want) {
-    if (want.length) pickView.filters[label] = want; else delete pickView.filters[label];
-    pickViewChanged();
-  }
-
-  function renderPickTools() {
-    var columns = CA.Pool.columns(pool);
-    var key = JSON.stringify(columns);
-    if (key !== pickColumnsKey) {
-      pickColumnsKey = key;
-      loadPickView(columns);
-      var select = CA.clear($('#pick-sort'));
-      select.appendChild(el('option', { value: '' }, 'Name'));
-      columns.forEach(function (c) { select.appendChild(el('option', { value: c.label }, c.label)); });
-      select.value = pickView.sort;
-      buildPickFilters(columns);
-    }
-    var dir = $('#pick-dir');
-    dir.textContent = pickView.desc ? 'Z to A ↓' : 'A to Z ↑';
-    dir.title = 'Tap to reverse the order. Numbers go ' + (pickView.desc ? 'high to low.' : 'low to high.');
-    var active = Object.keys(pickView.filters).length;
-    var button = $('#pick-filters-btn');
-    button.hidden = !columns.length;
-    button.textContent = 'Filters' + (active ? ' (' + active + ')' : '');
-    button.classList.toggle('on', active > 0);
-    $('#pick-reset').hidden = !active && !pickView.sort && !pickView.desc;
-  }
-
-  function buildPickFilters(columns) {
-    var box = CA.clear($('#pick-filters'));
-    columns.forEach(function (c, i) {
-      var name = el('span.pick-filter-name', { id: 'pick-f' + i, title: c.label }, c.label);
-      if (c.choices) {
-        box.appendChild(el('div.pick-filter', { role: 'group', 'aria-labelledby': 'pick-f' + i }, name,
-          el('div.pick-choices', c.choices.map(function (value) {
-            var on = (pickView.filters[c.label] || []).indexOf(value) >= 0;
-            var chip = el('button.pick-choice', { type: 'button', 'aria-pressed': on ? 'true' : 'false', title: value }, value);
-            chip.addEventListener('click', function () {
-              var want = (pickView.filters[c.label] || []).slice();
-              var at = want.indexOf(value);
-              if (at >= 0) want.splice(at, 1); else want.push(value);
-              chip.setAttribute('aria-pressed', at >= 0 ? 'false' : 'true');
-              setPickFilter(c.label, want);
-            });
-            return chip;
-          }))));
-        return;
-      }
-      var input = el('input.input', { type: 'text', autocomplete: 'off', placeholder: 'Contains... (commas for either)', 'aria-labelledby': 'pick-f' + i });
-      input.value = pickView.filters[c.label] || '';
-      input.addEventListener('input', function () { setPickFilter(c.label, input.value.trim() ? input.value : ''); });
-      var row = el('div.pick-filter', name, input);
-      if (c.suggestions.length) {
-        input.setAttribute('list', 'pick-l' + i);
-        row.appendChild(el('datalist', { id: 'pick-l' + i }, c.suggestions.map(function (s) { return el('option', { value: s }); })));
-      }
-      box.appendChild(row);
-    });
-  }
-
-  $('#pick-sort').addEventListener('change', function () { pickView.sort = this.value; pickViewChanged(); });
-  $('#pick-dir').addEventListener('click', function () { pickView.desc = !pickView.desc; pickViewChanged(); });
-  $('#pick-filters-btn').addEventListener('click', function () {
-    var box = $('#pick-filters');
-    box.hidden = !box.hidden;
-    this.setAttribute('aria-expanded', box.hidden ? 'false' : 'true');
+  // Each viewer's own sorting and filters: any column they can see. Remembered in their browser, per link.
+  var pickTools = CA.Pool.tools({
+    sort: $('#pick-sort'), dir: $('#pick-dir'), filtersBtn: $('#pick-filters-btn'), reset: $('#pick-reset'), box: $('#pick-filters'),
+    prefix: 'pick',
+    storageKey: function () { return 'ca-pick-' + params.id + '-' + (me() ? me().id : 'org'); },
+    onChange: function () { renderPick(); }
   });
-  $('#pick-reset').addEventListener('click', function () {
-    pickView = { sort: '', desc: false, filters: {} };
-    pickColumnsKey = null;
-    pickViewChanged();
-    $('#pick-sort').focus();
-  });
+
   $('#pick-search').addEventListener('input', renderPick);
   $$('#pick-filter [data-filter]').forEach(function (b) {
     b.addEventListener('click', function () { pickFilter = b.getAttribute('data-filter'); renderPick(); });
   });
 
   $('#pool-close').addEventListener('click', function () { openPool(false); });
-  $('#pool-scrim').addEventListener('click', function () { if (!poolPinned) openPool(false); });
-  document.addEventListener('keydown', function (e) { if (poolOpen && !poolPinned && e.key === 'Escape') openPool(false); });
+  $('#pool-scrim').addEventListener('click', function () { if (!pinnedNow()) openPool(false); });
+  document.addEventListener('keydown', function (e) { if (poolOpen && !pinnedNow() && e.key === 'Escape') openPool(false); });
   $('#pool-pin').addEventListener('click', function () { setPinned(!poolPinned); });
   $('#pool-search').addEventListener('input', renderPool);
   $$('#pool-filter [data-filter]').forEach(function (b) {
@@ -675,6 +653,7 @@
       var op = button.getAttribute('data-op');
       var question = op === 'finish' && !settings().free_fill
         ? 'Finish the auction now? Players still waiting stay unsold. This cannot be undone.' : CONFIRM[op];
+      if (op === 'sell' && S.lot && S.lot.tie) question = 'Sell now? The tie goes to whichever of the tied captains bid first.';
       if (question && !window.confirm(T(question))) return;
       CA.busy(button, CA.api('control', { id: params.id, key: params.key, body: { op: op } }).then(function (data) {
         apply(data);
@@ -732,7 +711,7 @@
     if (lot && lot.status === 'open') {
       var info = el('div',
         el('div.player-lot', T('Player ') + lot.no + (S.auction.round > 1 ? ' · Round ' + S.auction.round : '')),
-        el('h2.player-name', lot.player.name, el('span.lot-star#lot-star', { hidden: true, title: T('You starred this player before the start') }, '★ On your list')),
+        el('h2.player-name', lot.player.name, el('span.lot-star#lot-star', { hidden: true, title: T('You starred this player') }, '★ On your list')),
         lot.player.fields.length ? el('dl.player-fields', lot.player.fields.map(function (f) {
           return el('div.player-field', el('dt', f[0]), el('dd', f[1]));
         })) : null);
@@ -760,6 +739,7 @@
             if (lot.decided.indexOf(c.id) >= 0) chip.classList.add('done');
             return chip;
           }))));
+        if (lot.tie) stage.appendChild(tieBanner(lot.tie));
       }
       markStarredLot();
       tick();
@@ -778,6 +758,22 @@
       el('p', T(sub)),
       status === 'paused' ? null : el('div.big-count#next-count', '')));
     tick();
+  }
+
+  // Sealed bids tied at the top with the tie pause on. Captains only learn that it is tied (and whether they are in it);
+  // the organiser sees who, how much, and what each control does.
+  function tieBanner(tie) {
+    var box = el('div.tie-banner', { role: 'status' }, el('b', 'Tie for the top bid'));
+    if (isOrganiser()) {
+      var names = tie.captains.map(function (id) { var c = captain(id); return c ? c.name : '?'; }).join(', ');
+      box.appendChild(el('p', names + ' all bid ' + CA.num(tie.amount) + '.'));
+      box.appendChild(el('p.small', 'Sell now: the first of them to bid wins. Skip: the player goes to the back of the queue. Resume: bidding reopens with the clock reset so they can change their bids (the clock then runs out, nobody wins early).'));
+    } else if (tie.me) {
+      box.appendChild(el('p', 'Your bid is tied for the top. The organiser will settle it. If they resume, you can change your bid.'));
+    } else {
+      box.appendChild(el('p', 'The organiser will settle it.'));
+    }
+    return box;
   }
 
   // A captain's starred player on the block: a badge by the name, a gold stage, and one toast per lot.
@@ -882,6 +878,7 @@
 
     // Step buttons: change the amount in the box, nothing is sent until Place bid. An empty box counts from `from`.
     // Steps stay between the lowest allowed bid and the max bid; only typing can go into an overdraft.
+    // With step_zero on, the minus buttons can go all the way down to 0 (the plus buttons still start at the lowest bid).
     function stepButtons(from, lowest, blocked) {
       return el('div.bid-steps', { role: 'group', 'aria-label': 'Change the amount' }, [-100, -50, -10, 10, 50, 100].map(function (delta) {
         var size = Math.abs(delta);
@@ -891,7 +888,8 @@
           onclick: function () {
             var now = parseInt(input.value, 10);
             if (isNaN(now)) now = from;
-            input.value = String(Math.max(lowest, Math.min(now + delta, Math.max(normal, now))));
+            var floor = delta < 0 && st.step_zero ? 0 : lowest;
+            input.value = String(Math.max(floor, Math.min(now + delta, Math.max(normal, now))));
             bidDraft.value = input.value;
             disarm();
           }
@@ -1010,7 +1008,8 @@
         status));
       if (myBid !== null) baseStatus = ['Your hidden bid: ' + CA.num(myBid) + T(' tokens. Place another to replace it until the clock runs out or every captain has decided.'), 'good'];
       else if (passed) baseStatus = [T('You passed. You can still bid until the clock runs out or every captain has decided.'), ''];
-      else baseStatus = ['Only the organiser can see your amount before the reveal. Highest bid wins; a tie goes to whoever bid first.', ''];
+      else baseStatus = ['Only the organiser can see your amount before the reveal. Highest bid wins; ' +
+        (st.tie_pause ? 'a tie pauses the auction for the organiser to settle.' : 'a tie goes to whoever bid first.'), ''];
     }
     input.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.repeat) placeButton.press(); });
     setStatus(baseStatus[0], baseStatus[1]);
@@ -1081,7 +1080,9 @@
     CA.clear(container);
     var st = settings();
     var mine = me();
-    S.captains.forEach(function (c) {
+    // On a captain's own link their team always comes first; everyone else keeps the organiser's order.
+    var ordered = mine ? [mine].concat(S.captains.filter(function (c) { return c.id !== mine.id; })) : S.captains;
+    ordered.forEach(function (c) {
       var list = el('ul.roster');
       c.roster.forEach(function (p) {
         var item = el('li', el('span', p.name), el('span.price', { title: p.overdraft ? CA.num(p.overdraft) + ' over the cap (overdraft)' : '' },
@@ -1131,6 +1132,10 @@
       // Only the organiser is sent the amount.
       case 'sealed': return who + ' locked in a sealed bid' + (e.amount ? ' of ' + CA.num(e.amount) : '') + ' on ' + e.player;
       case 'pass': return who + ' passed on ' + e.player;
+      // Captains with passes hidden: a sealed bid and a pass look the same.
+      case 'decided': return who + ' made their choice on ' + e.player;
+      // Only the organiser is sent the amount and who tied.
+      case 'tie': return 'Tie for the top bid on ' + e.player + (e.amount ? ' at ' + CA.num(e.amount) : '') + (e.note ? ' (' + e.note + ')' : '') + '. Paused for the organiser to settle it';
       case 'sold': return e.player + T(' joins ') + team + ' for ' + CA.num(e.amount);
       case 'unsold': return e.player + ' got no bids and goes to the back of the queue';
       case 'skip': return e.player + ' was skipped to the back of the queue';
@@ -1152,9 +1157,9 @@
     var feed = CA.clear($('#feed'));
     S.feed.forEach(function (e) {
       var c = captain(e.captain);
-      var cls = e.type === 'sold' || e.type === 'free' ? 'li.sold' : (['start', 'pause', 'resume', 'round', 'finish', 'skip', 'unsold', 'undo', 'undrafted', 'reject', 'overdraft', 'setaside'].indexOf(e.type) >= 0 ? 'li.sys' : 'li');
+      var cls = e.type === 'sold' || e.type === 'free' ? 'li.sold' : (['start', 'pause', 'resume', 'round', 'finish', 'skip', 'unsold', 'undo', 'undrafted', 'reject', 'overdraft', 'setaside', 'tie'].indexOf(e.type) >= 0 ? 'li.sys' : 'li');
       // What happened to a player stays at the left edge; the bids and pauses on the way there sit indented under it.
-      if (['bid', 'sealed', 'pass', 'pause', 'resume', 'reject'].indexOf(e.type) >= 0) cls += '.sub';
+      if (['bid', 'sealed', 'pass', 'decided', 'pause', 'resume', 'reject', 'tie'].indexOf(e.type) >= 0) cls += '.sub';
       feed.appendChild(el(cls, { style: teamStyle(c) }, el('span.dot'), el('span', eventText(e)), el('span.when', CA.timeOfDay(e.at))));
     });
     if (!S.feed.length) feed.appendChild(el('li.sys', 'Nothing yet.'));
@@ -1184,7 +1189,7 @@
     if (lot.mode === 'sealed' && lot.bids && lot.bids.length) {
       card.appendChild(el('ul.feed.mt-3', lot.bids.map(function (b) {
         var c = captain(b.captain);
-        return el('li', { style: teamStyle(c) }, el('span.dot'), el('span', c ? c.name : '?'), el('span.when', CA.num(b.amount)));
+        return el('li', { style: teamStyle(c) }, el('span.dot'), el('span', c ? c.name : '?'), el('span.when', b.amount === null ? 'passed' : CA.num(b.amount)));
       })));
     }
     if (winner && document.documentElement.getAttribute('data-theme') !== 'light') card.appendChild(confetti(winner.color));

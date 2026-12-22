@@ -25,6 +25,15 @@ page_start('Player pool', 'flyer');
         <button type="button" class="btn btn-sm btn-primary" id="flyer-print">Print / save PDF</button>
       </div>
     </div>
+    <!-- Sort and filter by any column on this page, same controls as the captains' list -->
+    <div class="pick-tools pick-order flyer-order no-print">
+      <label class="pick-sort"><span class="small muted">Sort by</span><select class="input" id="flyer-sort"></select></label>
+      <button type="button" class="btn btn-sm" id="flyer-dir"></button>
+      <button type="button" class="btn btn-sm" id="flyer-filters-btn" aria-expanded="false" aria-controls="flyer-filters">Filters</button>
+      <button type="button" class="btn btn-sm" id="flyer-reset" hidden>Reset</button>
+      <span class="tiny muted" id="flyer-shown" role="status"></span>
+    </div>
+    <div class="pick-filters no-print" id="flyer-filters" hidden></div>
 
     <div class="flyer-grid" id="flyer-grid" aria-live="polite"></div>
     <p class="tiny muted center mt-3" id="flyer-foot"></p>

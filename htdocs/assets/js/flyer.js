@@ -59,17 +59,30 @@
       b.textContent = CA.Pool.filterText(f, n);
     });
 
-    // The flyer only ever gets the name and game ID, so every card is a single flat line.
+    // The flyer gets the name and game ID, or the same details captains see if the organiser chose that.
+    tools.update(pool);
     var grid = CA.clear($('#flyer-grid'));
+    var opened = CA.Pool.openNames(grid);
     var caps = CA.Pool.captainsById(pool);
-    var shown = CA.Pool.filter(pool, $('#flyer-search').value, filter);
-    shown.forEach(function (p) { grid.appendChild(CA.Pool.card(pool, p, { captains: caps })); });
-    if (!shown.length) grid.appendChild(el('p.empty', $('#flyer-search').value.trim() ? T('No players match that search.') : T('No players here.')));
+    var found = CA.Pool.filter(pool, $('#flyer-search').value, filter);
+    var shown = tools.apply(found);
+    shown.forEach(function (p) { grid.appendChild(CA.Pool.card(pool, p, { captains: caps, open: !!opened[p.name] })); });
+    $('#flyer-shown').textContent = shown.length < pool.players.length ? 'Showing ' + shown.length + ' of ' + pool.players.length : '';
+    if (!shown.length) {
+      grid.appendChild(el('p.empty', found.length ? T('No players match your filters.')
+        : $('#flyer-search').value.trim() ? T('No players match that search.') : T('No players here.')));
+    }
 
-    $('#flyer-foot').textContent = T('Available players are listed A to Z. The order they come up in the auction stays random.') +
+    $('#flyer-foot').textContent = T('This list is in A to Z order unless you sort it. The order players come up in the auction stays random.') +
       (pool.status === 'finished' ? '' : ' This page updates by itself.');
   }
 
+  var tools = CA.Pool.tools({
+    sort: $('#flyer-sort'), dir: $('#flyer-dir'), filtersBtn: $('#flyer-filters-btn'), reset: $('#flyer-reset'), box: $('#flyer-filters'),
+    prefix: 'flyer',
+    storageKey: function () { return 'ca-flyer-view-' + params.id; },
+    onChange: function () { if (pool) render(); }
+  });
   $('#flyer-search').addEventListener('input', function () { if (pool) render(); });
   $$('#flyer-filter [data-filter]').forEach(function (b) {
     b.addEventListener('click', function () { filter = b.getAttribute('data-filter'); if (pool) render(); });

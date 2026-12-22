@@ -19,7 +19,8 @@
     start: 'Auction started', lot: 'Up for bidding', bid: 'Bid', sealed: 'Sealed bid placed', pass: 'Passed',
     reveal: 'Sealed bid revealed', sold: 'Sold', unsold: 'No sale', skip: 'Skipped', pause: 'Paused',
     resume: 'Resumed', undo: 'Sale undone', free: 'Free pick', undrafted: 'Not drafted', round: 'New round', finish: 'Finished',
-    reject: 'Bid rejected by organiser', overdraft: 'Overdraft used', setaside: 'Subs set aside'
+    reject: 'Bid rejected by organiser', overdraft: 'Overdraft used', setaside: 'Subs set aside',
+    decided: 'Made their choice', tie: 'Tie for the top bid (paused)'
   };
 
   CA.api('history', { id: params.id, key: params.key }).then(function (data) {
@@ -58,7 +59,10 @@
 
     // Teams
     var teams = CA.clear($('#res-teams'));
-    h.captains.forEach(function (c) {
+    // On a captain's own link their team comes first.
+    var myId = h.me && h.me.role === 'captain' ? h.me.captain_id : null;
+    var ordered = myId === null ? h.captains : h.captains.filter(function (c) { return c.id === myId; }).concat(h.captains.filter(function (c) { return c.id !== myId; }));
+    ordered.forEach(function (c) {
       var roster = drafted.filter(function (p) { return p.captain === c.id; }).sort(function (a, b) { return (a.acquired || 0) - (b.acquired || 0); });
       var list = el('ul.roster', roster.map(function (p) {
         return el('li', el('span', p.name), el('span.price', p.status === 'free' ? 'free' : CA.num(p.price) + (p.overdraft ? ' (OD)' : '')));

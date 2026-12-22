@@ -32,6 +32,11 @@ const CA_SETTING_LIMITS = [
     'hold_back'            => [0, 1],
     'captain_info'         => [0, 1],
     'captain_column'       => [-1, 29],
+    'tie_pause'            => [0, 1],
+    'hide_passes'          => [0, 1],
+    'step_zero'            => [0, 1],
+    'pool_always'          => [0, 1],
+    'flyer_details'        => [0, 1],
 ];
 
 const CA_DEFAULT_SETTINGS = [
@@ -63,6 +68,17 @@ const CA_DEFAULT_SETTINGS = [
     'captain_info'         => 0,
     // The column that detail comes from (-1 = typed in by the organiser).
     'captain_column'       => -1,
+    // Sealed bids: a tie for the top bid pauses the auction so the organiser can settle it. 0 = whoever bid first wins.
+    'tie_pause'            => 0,
+    // Sealed bids: captains never see who passed, only that a captain has decided. The organiser's log keeps every pass.
+    'hide_passes'          => 1,
+    // The minus buttons on the bid card can go down to 0 instead of stopping at the lowest bid allowed.
+    'step_zero'            => 0,
+    // With the player list shared: the pick list stays on the page under the bidding for the whole auction, with every player in it.
+    'pool_always'          => 0,
+    // With the player list shared: the public flyer shows the same details captains see (no contact columns,
+    // apart from the game ID column, which is always shown). 0 = the flyer shows only each player's name and game ID.
+    'flyer_details'        => 0,
 ];
 
 const CA_WORD_LENGTH = 24;
@@ -664,8 +680,11 @@ function advance_auction(array $auction): void
     open_next_lot($auction);
 }
 
-/** Closes the open lot: the top bid wins, or the player goes back for a later round. */
-function resolve_lot(array $auction, array $lot): void
+/**
+ * Closes the open lot: the top bid wins, or the player goes back for a later round.
+ * $forced = the organiser closed it (Sell now / Finish), so a sealed tie goes to whoever bid first instead of pausing.
+ */
+function resolve_lot(array $auction, array $lot, bool $forced = false): void
 {
     $settings = auction_settings($auction);
     $winnerId = null;
@@ -681,6 +700,19 @@ function resolve_lot(array $auction, array $lot): void
             'SELECT captain_id, amount FROM ca_bids WHERE lot_id = ? AND amount IS NOT NULL ORDER BY amount DESC, created_at ASC, id ASC',
             [(int) $lot['id']]
         );
+        // Tie for the top bid with the tie pause on: stop and let the organiser settle it (Sell now, Skip or Resume).
+        $tied = sealed_tie($bids);
+        if ($tied && !$forced && $settings['tie_pause'] && $auction['status'] === 'live') {
+            $names = array_column(db_all(
+                'SELECT name FROM ca_captains WHERE id IN (' . implode(',', array_fill(0, count($tied), '?')) . ') ORDER BY sort_order, id',
+                $tied
+            ), 'name');
+            db_exec("UPDATE ca_auctions SET status = 'paused', paused_remaining_ms = ?, next_lot_at = NULL WHERE id = ?", [$settings['sealed_seconds'] * 1000, $auction['id']]);
+            // The amount stays in the organiser's log only (event_amount strips it for captains).
+            log_event($auction, 'tie', ['lot_id' => (int) $lot['id'], 'player_id' => (int) $lot['player_id'], 'amount' => (int) $bids[0]['amount'], 'note' => implode(', ', $names)]);
+            bump_version($auction['id']);
+            return;
+        }
         $reveal = [];
         foreach ($bids as $bid) {
             $reveal[] = ['captain_id' => (int) $bid['captain_id'], 'amount' => (int) $bid['amount']];
@@ -732,6 +764,28 @@ function resolve_lot(array $auction, array $lot): void
         db_exec('UPDATE ca_auctions SET next_lot_at = ? WHERE id = ?', [$now + $pause, $auction['id']]);
     }
     bump_version($auction['id']);
+}
+
+/** Captain ids sharing the top sealed bid when two or more do ([] when there is no tie). $bids are sorted highest first. */
+function sealed_tie(array $bids): array
+{
+    if (count($bids) < 2 || (int) $bids[0]['amount'] !== (int) $bids[1]['amount']) {
+        return [];
+    }
+    $top = (int) $bids[0]['amount'];
+    $ids = [];
+    foreach ($bids as $bid) {
+        if ((int) $bid['amount'] === $top) {
+            $ids[] = (int) $bid['captain_id'];
+        }
+    }
+    return $ids;
+}
+
+/** True once this lot has paused on a tie: from then on it waits for the clock instead of revealing early. */
+function lot_was_tied(array $auction, int $lotId): bool
+{
+    return (bool) db_value("SELECT COUNT(*) FROM ca_events WHERE auction_id = ? AND lot_id = ? AND type = 'tie'", [$auction['id'], $lotId]);
 }
 
 function assign_player(array $auction, int $playerId, int $captainId, int $price, string $status, int $overdraft = 0): void
@@ -955,9 +1009,10 @@ function place_sealed_bid(string $auctionId, int $captainId, int $lotId, ?int $a
         log_event($auction, $amount === null ? 'pass' : 'sealed', ['lot_id' => (int) $lot['id'], 'player_id' => (int) $lot['player_id'], 'captain_id' => $captainId, 'amount' => $amount]);
 
         // Everyone who can bid has decided: reveal now instead of waiting out the clock.
+        // After a tie pause everyone has already decided, so the clock runs out to give every tied captain the same chance to change.
         $eligible = eligible_captain_ids($auctionId, $settings);
         $decided = array_map('intval', array_column(db_all('SELECT DISTINCT captain_id FROM ca_bids WHERE lot_id = ?', [(int) $lot['id']]), 'captain_id'));
-        if (!array_diff($eligible, $decided)) {
+        if (!array_diff($eligible, $decided) && !lot_was_tied($auction, (int) $lot['id'])) {
             resolve_lot($auction, $lot);
             return;
         }
@@ -1006,7 +1061,7 @@ function organiser_control(string $auctionId, string $operation): void
                 if (!$lotOpen) {
                     throw new AuctionError(say($settings, 'No player is up for bidding right now.'));
                 }
-                resolve_lot($auction, $lot);
+                resolve_lot($auction, $lot, true);
                 return;
 
             case 'skip':
@@ -1076,7 +1131,7 @@ function organiser_control(string $auctionId, string $operation): void
             case 'finish':
                 // A player on the block who already has bids goes to the winning bid, not into the free hand-out.
                 if ($lotOpen && (int) db_value('SELECT COUNT(*) FROM ca_bids WHERE lot_id = ? AND amount IS NOT NULL', [(int) $lot['id']]) > 0) {
-                    resolve_lot($auction, $lot);
+                    resolve_lot($auction, $lot, true);
                     $auction = db_one('SELECT * FROM ca_auctions WHERE id = ?', [$auctionId]);
                     if ($auction['status'] === 'finished') {
                         return;
@@ -1132,6 +1187,27 @@ function event_amount(array $event, bool $isOrganiser): ?int
         return null;
     }
     return (int) $event['amount'];
+}
+
+/**
+ * An event as one viewer may see it. Captains never see a tie's amount or who tied. With hide_passes on,
+ * captains see a sealed bid or a pass only as "made their choice", so nobody can tell who passed.
+ */
+function event_for_viewer(array $event, array $settings, bool $isOrganiser): array
+{
+    $type = $event['type'];
+    $note = $event['note'];
+    $amount = event_amount($event, $isOrganiser);
+    if (!$isOrganiser) {
+        if ($type === 'tie') {
+            $amount = null;
+            $note = null;
+        } elseif ($settings['hide_passes'] && ($type === 'sealed' || $type === 'pass')) {
+            $type = 'decided';
+            $amount = null;
+        }
+    }
+    return ['type' => $type, 'amount' => $amount, 'note' => $note];
 }
 
 /** The live state of an auction for one viewer. Returns ['changed' => false] when nothing moved since $sinceVersion. */
@@ -1245,25 +1321,38 @@ function auction_state(string $auctionId, array $access, int $sinceVersion = 0):
                 }
             }
             $lotState['bids'] = [];
+            // Paused on a tie: everyone sees the auction is waiting on the organiser; only the organiser sees who and how much.
+            if ($auction['status'] === 'paused' && lot_was_tied($auction, (int) $lot['id'])) {
+                $sealed = db_all('SELECT captain_id, amount FROM ca_bids WHERE lot_id = ? AND amount IS NOT NULL ORDER BY amount DESC, created_at ASC, id ASC', [(int) $lot['id']]);
+                $tied = sealed_tie($sealed);
+                if ($tied) {
+                    $lotState['tie'] = [
+                        'captains' => $isOrganiser ? $tied : [],
+                        'amount'   => $isOrganiser ? (int) $sealed[0]['amount'] : null,
+                        'me'       => $access['captain_id'] !== null && in_array((int) $access['captain_id'], $tied, true),
+                    ];
+                }
+            }
         } else {
+            // Passes stay in the organiser's view only when hide_passes is on.
+            $shown = ($lot['mode'] === 'sealed' && $settings['hide_passes'] && !$isOrganiser)
+                ? array_values(array_filter($bids, fn ($bid) => $bid['amount'] !== null))
+                : $bids;
             $lotState['bids'] = array_map(fn ($bid) => [
                 'captain' => (int) $bid['captain_id'],
                 'amount'  => $bid['amount'] === null ? null : (int) $bid['amount'],
                 'at'      => (int) $bid['created_at'],
-            ], array_slice($bids, 0, 30));
+            ], array_slice($shown, 0, 30));
         }
     }
 
     $feed = array_map(fn ($event) => [
         'id'      => (int) $event['id'],
-        'type'    => $event['type'],
         'at'      => (int) $event['at_ms'],
         'round'   => (int) $event['round_no'],
         'player'  => $event['player_id'] === null ? null : ($playerNames[(int) $event['player_id']] ?? null),
         'captain' => $event['captain_id'] === null ? null : (int) $event['captain_id'],
-        'amount'  => event_amount($event, $isOrganiser),
-        'note'    => $event['note'],
-    ], db_all("SELECT * FROM ca_events WHERE auction_id = ? AND type NOT IN ('lot','reveal') ORDER BY id DESC LIMIT 40", [$auctionId]));
+    ] + event_for_viewer($event, $settings, $isOrganiser), db_all("SELECT * FROM ca_events WHERE auction_id = ? AND type NOT IN ('lot','reveal') ORDER BY id DESC LIMIT 40", [$auctionId]));
 
     return [
         'changed'  => true,
@@ -1312,7 +1401,7 @@ function is_flyer_key(string $auctionId, string $key): bool
  * Every player and where they stand now. Waiting players come sorted by name, never in queue order,
  * so the list cannot give away who comes up next. Details: the organiser and the captain who drafted a
  * player get every visible column; other captains get the visible columns minus contact columns like
- * Discord (as on the block); the public flyer gets only the game ID column. $access role: 'organiser', 'captain' or 'flyer'. Only the organiser sees it while the option is off.
+ * Discord (as on the block); the public flyer gets only the game ID column (or, with flyer_details on, what other captains get). $access role: 'organiser', 'captain' or 'flyer'. Only the organiser sees it while the option is off.
  */
 function player_pool(string $auctionId, array $access): array
 {
@@ -1352,14 +1441,15 @@ function player_pool(string $auctionId, array $access): array
         $cells = json_decode($row['data_json'], true) ?: [];
         // Full details (Discord etc.) only for the organiser and the captain who drafted this player.
         // Other captains get what the player card in the auction shows: the chosen columns minus contact
-        // columns, game ID first. The public flyer gets the name and the game ID column only.
+        // columns, game ID first. The public flyer gets the name and the game ID column only, unless the
+        // organiser chose flyer_details, which gives it the same details as other captains.
         $full = $access['role'] === 'organiser'
             || ($access['role'] === 'captain' && $drafted && $row['captain_id'] !== null && (int) $row['captain_id'] === (int) ($access['captain_id'] ?? 0));
         $gameId = $columns['id_index'] >= 0 ? trim((string) ($cells[$columns['id_index']] ?? '')) : '';
         $idField = $gameId !== '' ? [[$columns['labels'][$columns['id_index']] ?? 'ID', $gameId]] : [];
         if ($full) {
             $fields = player_fields($columns, $cells);
-        } elseif ($access['role'] === 'captain') {
+        } elseif ($access['role'] === 'captain' || ($access['role'] === 'flyer' && $settings['flyer_details'])) {
             $idLabel = $idField ? $idField[0][0] : null;
             $rest = array_filter(lot_fields($columns, $cells, false), fn ($f) => $f[0] !== $idLabel);
             $fields = array_merge($idField, array_values($rest));
@@ -1468,14 +1558,11 @@ function auction_history(string $auctionId, array $access): array
     $events = array_map(fn ($row) => [
         'id'      => (int) $row['id'],
         'at'      => (int) $row['at_ms'],
-        'type'    => $row['type'],
         'round'   => (int) $row['round_no'],
         'lot'     => $row['lot_id'] === null ? null : (int) $row['lot_id'],
         'player'  => $row['player_id'] === null ? null : (int) $row['player_id'],
         'captain' => $row['captain_id'] === null ? null : (int) $row['captain_id'],
-        'amount'  => event_amount($row, $isOrganiser),
-        'note'    => $row['note'],
-    ], db_all('SELECT * FROM ca_events WHERE auction_id = ? ORDER BY id', [$auctionId]));
+    ] + event_for_viewer($row, $settings, $isOrganiser), db_all('SELECT * FROM ca_events WHERE auction_id = ? ORDER BY id', [$auctionId]));
 
     return [
         'auction'  => [

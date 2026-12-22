@@ -232,7 +232,8 @@ check(($types['sold'] ?? 0) >= 2 && ($types['undo'] ?? 0) === 1 && ($types['fini
 expect_error(fn () => organiser_control($id, 'pause'), 'not running', 'no controls after the finish');
 
 // ------------------------------------------------------------------ sealed bidding
-[$created, $setup] = setup_auction('sealed', 4, ['start_tokens' => 100, 'team_size' => 2, 'min_bid' => 10, 'sealed_seconds' => 30, 'intermission_seconds' => 5]);
+// Passes shown (hide_passes off) so captains get the 'sealed' events, without amounts. Hidden passes are tested further down.
+[$created, $setup] = setup_auction('sealed', 4, ['start_tokens' => 100, 'team_size' => 2, 'min_bid' => 10, 'sealed_seconds' => 30, 'intermission_seconds' => 5, 'hide_passes' => 0]);
 $id = $created['id'];
 [$alpha, $bravo, $charlie] = array_map(fn ($c) => $c['id'], $setup['captains']);
 start_auction($id);
@@ -289,6 +290,86 @@ expect_error(fn () => place_sealed_bid($lateId, $a, $firstLot, 60), 'that player
 expect_error(fn () => place_sealed_bid($lateId, $a, $firstLot, null), 'that player has closed', 'a late pass never lands on the next player');
 $asA = state($lateId, $a)['lot'];
 check($asA['my_bid'] === null && !$asA['my_passed'] && $asA['decided'] === [], 'late bids leave nothing on the next player');
+
+// ------------------------------------------------------------------ sealed: pause on a tie, hidden passes
+$sealedState = $s;   // the token reserve checks below carry on from the sealed auction above
+check(auction_settings(['settings' => '{}'])['hide_passes'] === 1 && auction_settings(['settings' => '{}'])['tie_pause'] === 0, 'passes hidden and tie pause off by default');
+[$created, $setup] = setup_auction('sealed', 8, ['start_tokens' => 100, 'team_size' => 2, 'min_bid' => 10, 'sealed_seconds' => 30, 'intermission_seconds' => 5, 'tie_pause' => 1, 'step_zero' => 1, 'pool_always' => 1]);
+$tieId = $created['id'];
+[$ta, $tb, $tc] = array_map(fn ($c) => $c['id'], $setup['captains']);
+check($setup['settings']['tie_pause'] === 1 && $setup['settings']['step_zero'] === 1 && $setup['settings']['pool_always'] === 1, 'new options are saved');
+start_auction($tieId);
+run_clock($tieId);
+$tieLot = open_lot($tieId);
+place_sealed_bid($tieId, $ta, $tieLot, 30);
+advance(1000);
+place_sealed_bid($tieId, $tb, $tieLot, 30);
+advance(1000);
+place_sealed_bid($tieId, $tc, $tieLot, null);   // everyone decided, top two tie -> pause instead of first-bid-wins
+$s = state($tieId);
+check($s['auction']['status'] === 'paused' && $s['lot']['status'] === 'open' && $s['lot']['id'] === $tieLot, 'tie: the auction pauses with the player still up');
+check($s['lot']['tie']['captains'] === [$ta, $tb] && $s['lot']['tie']['amount'] === 30, 'tie: the organiser sees who tied and for how much');
+$tieEvents = array_values(array_filter($s['feed'], fn ($e) => $e['type'] === 'tie'));
+check(count($tieEvents) === 1 && $tieEvents[0]['amount'] === 30 && $tieEvents[0]['note'] === 'Alpha, Bravo', 'tie: the organiser feed names the tied captains');
+$asC = state($tieId, $tc);
+check($asC['lot']['tie']['captains'] === [] && $asC['lot']['tie']['amount'] === null && !$asC['lot']['tie']['me'], 'tie: other captains only learn there is a tie');
+$capTie = array_values(array_filter($asC['feed'], fn ($e) => $e['type'] === 'tie'));
+check(count($capTie) === 1 && $capTie[0]['amount'] === null && $capTie[0]['note'] === null, 'tie: captains never get the amount or names in the feed');
+check(state($tieId, $tb)['lot']['tie']['me'] === true, 'tie: a tied captain is told they are in it');
+// Hidden passes: captains see "made their choice", the organiser sees the pass.
+$types = fn (array $events) => array_values(array_unique(array_column($events, 'type')));
+check(!in_array('pass', $types($asC['feed']), true) && !in_array('sealed', $types($asC['feed']), true) && in_array('decided', $types($asC['feed']), true), 'hidden passes: captains see only "made their choice" in the feed');
+$capHistory = auction_history($tieId, ['role' => 'captain', 'captain_id' => $ta]);
+check(!in_array('pass', $types($capHistory['events']), true) && in_array('decided', $types($capHistory['events']), true), 'hidden passes: captains see no pass in the history');
+check(in_array('pass', $types($s['feed']), true) && in_array('pass', $types(auction_history($tieId, organiser())['events']), true), 'hidden passes: the organiser log keeps every pass');
+// Resume: bidding reopens, nobody wins early, the clock decides.
+organiser_control($tieId, 'resume');
+advance(1000);
+place_sealed_bid($tieId, $tb, $tieLot, 40);
+check(state($tieId)['lot']['status'] === 'open', 'after a tie pause a changed bid does not reveal early');
+$s = run_clock($tieId);
+check($s['lot']['status'] === 'sold' && $s['lot']['top_captain'] === $tb && $s['lot']['top_bid'] === 40, 'after Resume the higher changed bid wins when the clock runs out');
+$asA = state($tieId, $ta);
+check(count(array_filter($asA['lot']['bids'], fn ($b) => $b['amount'] === null)) === 0 && count($asA['lot']['bids']) === 2, 'hidden passes: revealed bids show captains no pass');
+check(count(array_filter(state($tieId)['lot']['bids'], fn ($b) => $b['amount'] === null)) === 1, 'the organiser still sees the pass among the revealed bids');
+// Sell now settles a tie: whoever bid first wins.
+run_clock($tieId);
+$tieLot = open_lot($tieId);
+place_sealed_bid($tieId, $tc, $tieLot, 25);
+advance(1000);
+place_sealed_bid($tieId, $ta, $tieLot, 25);
+advance(1000);
+place_sealed_bid($tieId, $tb, $tieLot, null);
+check(state($tieId)['auction']['status'] === 'paused', 'second tie pauses too');
+organiser_control($tieId, 'sell');
+$s = state($tieId);
+check($s['lot']['status'] === 'sold' && $s['lot']['top_captain'] === $tc && $s['lot']['top_bid'] === 25, 'Sell now on a tie: the first to bid wins');
+// Still tied after a Resume: it pauses again, then Skip sends the player back.
+organiser_control($tieId, 'resume');
+run_clock($tieId);
+$tieLot = open_lot($tieId);
+place_sealed_bid($tieId, $ta, $tieLot, 20);
+place_sealed_bid($tieId, $tc, $tieLot, 20);
+place_sealed_bid($tieId, $tb, $tieLot, null);
+organiser_control($tieId, 'resume');
+$s = run_clock($tieId);
+check($s['auction']['status'] === 'paused' && $s['lot']['id'] === $tieLot && $s['lot']['status'] === 'open', 'still tied when the clock runs out: pauses again');
+organiser_control($tieId, 'skip');
+$s = state($tieId);
+check($s['lot']['status'] === 'skipped', 'Skip on a tie sends the player to the back of the queue');
+// Finish settles an open tie instead of pausing.
+[$created, $setup] = setup_auction('sealed', 4, ['start_tokens' => 100, 'team_size' => 2, 'min_bid' => 10, 'sealed_seconds' => 30, 'tie_pause' => 1]);
+$finId = $created['id'];
+[$fa, $fb, $fc] = array_map(fn ($c) => $c['id'], $setup['captains']);
+start_auction($finId);
+run_clock($finId);
+place_sealed_bid($finId, $fa, open_lot($finId), 15);
+place_sealed_bid($finId, $fb, open_lot($finId), 15);
+place_sealed_bid($finId, $fc, open_lot($finId), null);
+organiser_control($finId, 'finish');
+$s = state($finId);
+check($s['auction']['status'] === 'finished' && captain_state($s, $fa)['roster'][0]['price'] === 15, 'Finish on an open tie: the first to bid wins, no pause');
+$s = $sealedState;
 
 [$created, $setup] = setup_auction('live', 6, ['start_tokens' => 100, 'team_size' => 2, 'min_bid' => 10, 'increment' => 5]);
 $lateId = $created['id'];
@@ -486,12 +567,23 @@ $pool = player_pool($id, $asAlpha);
 check(array_column($pool['players'][0]['fields'], 0) === ['Notes', 'Rank'], 'captains get the game ID first, then the other card columns');
 check($labelsSeen(player_pool($id, ['role' => 'flyer', 'captain_id' => null])) === ['Notes' => true], 'flyer shows only the game ID');
 check($pool['id_label'] === 'Notes', 'game ID label sent');
+// flyer_details: the flyer gets what captains get (game ID first, the card columns), never full details.
+$flyerSettings = json_decode((string) db_value('SELECT settings FROM ca_auctions WHERE id = ?', [$id]), true);
+check(($flyerSettings['flyer_details'] ?? 0) === 0, 'flyer details are off by default');
+$flyerSettings['flyer_details'] = 1;
+db_exec('UPDATE ca_auctions SET settings = ? WHERE id = ?', [json_encode($flyerSettings), $id]);
+$flyerPool = player_pool($id, ['role' => 'flyer', 'captain_id' => null]);
+check(array_column($flyerPool['players'][0]['fields'], 0) === ['Notes', 'Rank'], 'flyer details: game ID first, then the card columns');
+check(!array_filter($flyerPool['players'], fn ($p) => $p['full']), 'flyer details are never full details');
 // A Discord column is shown to the organiser but never in a captain's list.
 $discordCols = $cols;
 $discordCols['labels'][2] = 'Discord Username';
 db_exec('UPDATE ca_auctions SET columns_json = ? WHERE id = ?', [json_encode($discordCols), $id]);
 check($labelsSeen(player_pool($id, $asAlpha)) === ['Notes' => true], 'captains never get the Discord column in the list');
+check($labelsSeen(player_pool($id, ['role' => 'flyer', 'captain_id' => null])) === ['Notes' => true], 'flyer details never include the Discord column');
 check(isset($labelsSeen(player_pool($id, organiser()))['Discord Username']), 'organiser still sees the Discord column');
+$flyerSettings['flyer_details'] = 0;
+db_exec('UPDATE ca_auctions SET settings = ? WHERE id = ?', [json_encode($flyerSettings), $id]);
 $cols['id_index'] = 2;
 db_exec('UPDATE ca_auctions SET columns_json = ? WHERE id = ?', [json_encode($cols), $id]);
 $pool = player_pool($id, $asAlpha);

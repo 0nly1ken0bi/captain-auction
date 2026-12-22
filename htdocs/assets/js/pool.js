@@ -126,6 +126,118 @@
     });
   };
 
+  /**
+   * Sort by / A to Z / Filters / Reset controls over any column the viewer was sent (captains' pick list, flyer).
+   * o = { sort, dir, filtersBtn, reset, box: the elements; prefix: id prefix for labels; storageKey(): where this
+   * viewer's choices are remembered in their browser; onChange(): redraw the list }.
+   * Returns { update(pool): refresh the controls, apply(players): sort and filter a list }.
+   */
+  Pool.tools = function (o) {
+    var view = { sort: '', desc: false, filters: {} };
+    var loaded = false;
+    var columnsKey = null;  // the controls are only rebuilt when the columns change, so a refresh never closes them
+
+    function load(columns) {
+      var saved = null;
+      if (!loaded) {
+        try { saved = JSON.parse(localStorage.getItem(o.storageKey())); } catch (e) { /* nothing saved */ }
+        loaded = true;
+      }
+      saved = saved || view;
+      var filters = {}, sort = '';
+      columns.forEach(function (c) {
+        if (saved.sort === c.label) sort = c.label;
+        var want = (saved.filters || {})[c.label];
+        if (c.choices && Array.isArray(want)) {
+          want = want.filter(function (v) { return c.choices.indexOf(v) >= 0; });
+          if (want.length) filters[c.label] = want;
+        } else if (!c.choices && typeof want === 'string' && want.trim()) filters[c.label] = want;
+      });
+      view = { sort: sort, desc: !!saved.desc, filters: filters };
+    }
+
+    function changed() {
+      try { localStorage.setItem(o.storageKey(), JSON.stringify(view)); } catch (e) { /* not remembered, still works now */ }
+      o.onChange();
+    }
+
+    function setFilter(label, want) {
+      if (want.length) view.filters[label] = want; else delete view.filters[label];
+      changed();
+    }
+
+    function build(columns) {
+      var box = CA.clear(o.box), p = o.prefix;
+      columns.forEach(function (c, i) {
+        var name = el('span.pick-filter-name', { id: p + '-f' + i, title: c.label }, c.label);
+        if (c.choices) {
+          box.appendChild(el('div.pick-filter', { role: 'group', 'aria-labelledby': p + '-f' + i }, name,
+            el('div.pick-choices', c.choices.map(function (value) {
+              var on = (view.filters[c.label] || []).indexOf(value) >= 0;
+              var chip = el('button.pick-choice', { type: 'button', 'aria-pressed': on ? 'true' : 'false', title: value }, value);
+              chip.addEventListener('click', function () {
+                var want = (view.filters[c.label] || []).slice();
+                var at = want.indexOf(value);
+                if (at >= 0) want.splice(at, 1); else want.push(value);
+                chip.setAttribute('aria-pressed', at >= 0 ? 'false' : 'true');
+                setFilter(c.label, want);
+              });
+              return chip;
+            }))));
+          return;
+        }
+        var input = el('input.input', { type: 'text', autocomplete: 'off', placeholder: 'Contains... (commas for either)', 'aria-labelledby': p + '-f' + i });
+        input.value = view.filters[c.label] || '';
+        input.addEventListener('input', function () { setFilter(c.label, input.value.trim() ? input.value : ''); });
+        var row = el('div.pick-filter', name, input);
+        if (c.suggestions.length) {
+          input.setAttribute('list', p + '-l' + i);
+          row.appendChild(el('datalist', { id: p + '-l' + i }, c.suggestions.map(function (s) { return el('option', { value: s }); })));
+        }
+        box.appendChild(row);
+      });
+    }
+
+    function update(pool) {
+      var columns = Pool.columns(pool);
+      var key = JSON.stringify(columns);
+      if (key !== columnsKey) {
+        columnsKey = key;
+        load(columns);
+        var select = CA.clear(o.sort);
+        select.appendChild(el('option', { value: '' }, 'Name'));
+        columns.forEach(function (c) { select.appendChild(el('option', { value: c.label }, c.label)); });
+        select.value = view.sort;
+        build(columns);
+      }
+      o.dir.textContent = view.desc ? 'Z to A ↓' : 'A to Z ↑';
+      o.dir.title = 'Tap to reverse the order. Numbers go ' + (view.desc ? 'high to low.' : 'low to high.');
+      var active = Object.keys(view.filters).length;
+      o.filtersBtn.hidden = !columns.length;
+      o.filtersBtn.textContent = 'Filters' + (active ? ' (' + active + ')' : '');
+      o.filtersBtn.classList.toggle('on', active > 0);
+      o.reset.hidden = !active && !view.sort && !view.desc;
+    }
+
+    o.sort.addEventListener('change', function () { view.sort = this.value; changed(); });
+    o.dir.addEventListener('click', function () { view.desc = !view.desc; changed(); });
+    o.filtersBtn.addEventListener('click', function () {
+      o.box.hidden = !o.box.hidden;
+      this.setAttribute('aria-expanded', o.box.hidden ? 'false' : 'true');
+    });
+    o.reset.addEventListener('click', function () {
+      view = { sort: '', desc: false, filters: {} };
+      columnsKey = null;
+      changed();
+      o.sort.focus();
+    });
+
+    return {
+      update: update,
+      apply: function (players) { return Pool.sort(Pool.match(players, view.filters), view.sort, view.desc); }
+    };
+  };
+
   function captainsById(pool) {
     var map = {};
     pool.captains.forEach(function (c) { map[c.id] = c; });
@@ -154,7 +266,7 @@
     if (mine) card.classList.add('pcard-mine');
     if (opts.open) card.open = true;
 
-    // Star (captain's pick list before the start): their private shortlist, saved on the server. Clicking it must not open the card.
+    // Star (captain's pick list, before the start and while it is kept on the page): their private shortlist, saved on the server. Clicking it must not open the card.
     var star = null;
     if (opts.onStar) {
       var on = !!opts.starred;
@@ -179,10 +291,9 @@
       peek.length ? el('div.pcard-peek', peek.map(function (f) {
         return el('span.pcard-peek-item', { title: f[0] + ': ' + f[1] }, el('i', f[0]), ' ', String(f[1]));
       })) : null,
-      team ? teamLine(team, p, mine) : null,
       el('div.pcard-foot',
         more > 0 ? el('span.pcard-more', el('span.pcard-more-closed', '+' + more + ' more'), el('span.pcard-more-open', 'Less')) : null,
-        el('span.pchip.pchip-' + st.cls, CA.T(st.label))));
+        team ? teamChip(team, p, mine) : el('span.pchip.pchip-' + st.cls, CA.T(st.label))));
     card.appendChild(summary);
 
     if (fields.length) {
@@ -199,12 +310,12 @@
     return card;
   };
 
-  function teamLine(team, p, mine) {
-    return el('div.pcard-team',
-      el('span.swatch', { style: { '--team': team.color } }),
-      el('span.pcard-team-name', team.team),
-      mine ? el('span.pchip.pchip-mine', CA.T('Your team')) : null,
-      el('span.pcard-price', p.status === 'free' ? 'free pick' : CA.num(p.price) + ' tokens'));
+  /** A drafted player's badge: their team and price, in the team colour, in place of the status badge, so the tile stays the same height. */
+  function teamChip(team, p, mine) {
+    var price = p.status === 'free' ? 'free pick' : CA.num(p.price) + ' tokens';
+    var name = mine ? CA.T('Your team') : team.team;
+    return el('span.pchip.pchip-team' + (mine ? '.pchip-mine' : ''), { title: team.team + ' · ' + price, style: { '--team': team.color } },
+      el('span.swatch'), el('span.pchip-team-name', name), el('span.pchip-price', '· ' + price));
   }
 
   /** Names of the cards opened in a list, so a refresh doesn't snap them shut. */

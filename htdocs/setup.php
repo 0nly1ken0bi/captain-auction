@@ -83,7 +83,7 @@ page_start('Set up', 'setup');
       <label class="field">
         <span>Which column has the in-game IDs?</span>
         <select class="select" id="id-col"></select>
-        <small class="tiny muted">Only used if you share the player list (step 4, Advanced). The public page shows this and the name, but none of the other columns.</small>
+        <small class="tiny muted">Only used if you share the player list (step 4, Advanced). On the shared list, captains and the public flyer always see this column next to the name, even if it holds Discord names. The flyer shows nothing else unless you turn on Player details on the flyer.</small>
       </label>
       <div>
         <p class="label mb-2">What captains see about each player</p>
@@ -114,6 +114,13 @@ page_start('Set up', 'setup');
         <h2 class="section-title">Auction rules</h2>
         <p class="muted small">Captains bid with tokens, which are pretend money. They can't bid more than they have left.</p>
       </div>
+      <!-- Settings file: save these rules once, load them into the next auction -->
+      <div class="settings-file">
+        <button type="button" class="btn btn-sm" id="settings-download">Download settings</button>
+        <button type="button" class="btn btn-sm" id="settings-load">Load settings file</button>
+        <input type="file" id="settings-file" accept=".json,application/json" hidden>
+        <span class="tiny muted">Save these rules and options to a file, then load it next time instead of picking them again.</span>
+      </div>
       <div class="tabs" role="tablist" aria-label="Rule settings">
         <button type="button" role="tab" id="tab-btn-basic" aria-controls="tab-basic" aria-selected="true">Basic</button>
         <button type="button" role="tab" id="tab-btn-advanced" aria-controls="tab-advanced" aria-selected="false">Advanced <span class="tab-badge" id="advanced-badge" hidden></span></button>
@@ -121,7 +128,7 @@ page_start('Set up', 'setup');
       <div class="stack" id="tab-basic" role="tabpanel" aria-labelledby="tab-btn-basic">
       <div class="mode-cards" id="mode-cards">
         <button type="button" class="mode-card" data-mode="live"><b>Live bidding</b><span>Everyone sees every bid. A last-second bid puts time back on the clock so others can answer it.</span></button>
-        <button type="button" class="mode-card" data-mode="sealed"><b>Sealed bids</b><span>Captains bid in secret. All bids are shown at the same time, and the highest one wins.</span></button>
+        <button type="button" class="mode-card" data-mode="sealed"><b>Sealed bids</b><span>Captains bid in secret. All bids are shown at the same time, and the highest one wins. A tie goes to whoever bid first, unless you turn on Pause on a tie under Advanced.</span></button>
       </div>
       <div class="rules-grid">
         <label class="field"><span>Starting tokens for each captain</span><input class="input" type="number" inputmode="numeric" data-setting="start_tokens" min="1"></label>
@@ -233,6 +240,42 @@ page_start('Set up', 'setup');
             </div>
           </div>
 
+          <!-- Minus buttons go to 0 -->
+          <div class="opt-card" data-opt="stepzero">
+            <label class="opt-top">
+              <svg class="glyph" viewBox="0 0 64 40" aria-hidden="true"><rect x="4" y="10" width="26" height="20" rx="3"/><path class="hl" d="M11 20h12"/><path d="M36 20h10"/><text class="txt big hl-txt" x="50" y="26">0</text></svg>
+              <span class="opt-text"><b>Minus buttons go down to 0</b><span>Normally the minus buttons on the bid box stop at the lowest bid allowed. Turn this on to let them go all the way down to 0.</span></span>
+              <span class="switch"><input type="checkbox" data-opt-toggle="stepzero" aria-label="Minus buttons go down to 0"><i></i></span>
+            </label>
+            <div class="opt-body" hidden>
+              <p class="opt-note">This only changes the number in the box. A bid still has to be at least the lowest bid allowed before it can be placed.</p>
+            </div>
+          </div>
+
+          <!-- Sealed bids: pause on a tie -->
+          <div class="opt-card" data-opt="tie">
+            <label class="opt-top">
+              <svg class="glyph" viewBox="0 0 64 40" aria-hidden="true"><rect x="4" y="10" width="20" height="20" rx="3"/><text class="txt" x="8" y="24">50</text><path class="hl" d="M28 17h8M28 23h8"/><rect x="40" y="10" width="20" height="20" rx="3"/><text class="txt" x="44" y="24">50</text></svg>
+              <span class="opt-text"><b>Pause on a tie</b><span>If two or more captains make the same top sealed bid, the auction pauses so you can settle it. Normally whoever bid first wins.</span></span>
+              <span class="switch"><input type="checkbox" data-opt-toggle="tie" aria-label="Pause on a tie"><i></i></span>
+            </label>
+            <div class="opt-body" hidden>
+              <p class="opt-note">You see who tied and for how much. Captains only see that there's a tie. Then you choose: <b>Sell now</b> gives the player to whoever bid first, <b>Skip</b> sends them to the back of the queue, and <b>Resume</b> reopens bidding with the clock reset so the tied captains can change their bids. After a Resume the clock always runs out (nobody wins early), and if it's still a tie, it pauses again.</p>
+            </div>
+          </div>
+
+          <!-- Sealed bids: hide passes -->
+          <div class="opt-card" data-opt="hidepass">
+            <label class="opt-top">
+              <svg class="glyph" viewBox="0 0 64 40" aria-hidden="true"><circle cx="13" cy="14" r="5"/><path d="M4 33c0-6 4-10 9-10s9 4 9 10"/><path class="hl" d="M32 20c4-6 9-9 14-9s10 3 14 9c-4 6-9 9-14 9s-10-3-14-9z"/><path class="hl" d="M34 32L58 8"/></svg>
+              <span class="opt-text"><b>Hide who passed</b><span>Captains see that a captain has made their choice, but not whether they bid or passed. Only your log shows the passes.</span></span>
+              <span class="switch"><input type="checkbox" data-opt-toggle="hidepass" aria-label="Hide who passed"><i></i></span>
+            </label>
+            <div class="opt-body" hidden>
+              <p class="opt-note">This also applies to the activity feed, the bids shown after each player, and the results. Your organiser link still shows every pass.</p>
+            </div>
+          </div>
+
           <!-- Player list for captains -->
           <div class="opt-card" data-opt="pool">
             <label class="opt-top">
@@ -243,8 +286,34 @@ page_start('Set up', 'setup');
             <div class="opt-body" hidden>
               <p class="opt-note">Before the auction starts, captains can look through all the players from their own link, with the details you chose in step 2. They can <b>star</b> the players they want.</p>
               <p class="opt-note">During the auction, the <b>Players</b> button shows a captain the players they starred, and they can keep that list open next to the bidding. They also see a star when one of those players comes up. The list is in A to Z order, so nobody can tell who is coming up next.</p>
-              <p class="opt-note">Contact details like Discord, email and phone stay hidden from captains until they win that player. Captains can't see each other's stars.</p>
-              <p class="opt-note">On the last step you also get a <b>flyer link</b>: a public page you can post anywhere. It shows each player's name, game ID and team. People who open it can't bid or see the captain links.</p>
+              <p class="opt-note">Contact details like Discord, email and phone stay hidden from captains until they win that player. The one exception is the game ID column from step 2, which captains always see. Captains can't see each other's stars.</p>
+              <p class="opt-note">On the last step you also get a <b>flyer link</b>: a public page you can post anywhere. It shows each player's name and game ID, and once a player is drafted, their team and price. People can sort and filter it. To show more details on it, turn on <b>Player details on the flyer</b>. People who open it can't bid or see the captain links.</p>
+            </div>
+          </div>
+
+          <!-- The pick list stays on the page during the auction -->
+          <div class="opt-card" data-opt="poolalways">
+            <label class="opt-top">
+              <svg class="glyph" viewBox="0 0 64 40" aria-hidden="true"><rect x="4" y="4" width="34" height="32" rx="3"/><path class="hl" d="M10 12h22M10 20h22M10 28h22"/><rect class="hl dash" x="42" y="4" width="18" height="32" rx="3"/><path d="M46 12h10M46 20h10M46 28h6"/></svg>
+              <span class="opt-text"><b>Always show the player list</b><span>Keeps the captains' pick list on the page during the auction, under the player up for bidding, which stays in view while the page scrolls.</span></span>
+              <span class="switch"><input type="checkbox" data-opt-toggle="poolalways" aria-label="Always show the player list"><i></i></span>
+            </label>
+            <p class="opt-needs" id="poolalways-needs">Turn on Player list for captains first.</p>
+            <div class="opt-body" hidden>
+              <p class="opt-note">The player list captains star their picks from before the start stays on the page during the auction, under the player up for bidding, for you and every captain. It shows every player and who has been drafted, and captains can keep starring the players they want. The <b>Players</b> button stays in the header too, and each screen can hide the list with its own <b>List on page</b> switch. On a computer, the player up for bidding and the bid box stay at the top of the screen while you scroll down the list.</p>
+            </div>
+          </div>
+
+          <!-- The public flyer shows the same details captains see -->
+          <div class="opt-card" data-opt="flyerdetails">
+            <label class="opt-top">
+              <svg class="glyph" viewBox="0 0 64 40" aria-hidden="true"><rect x="4" y="4" width="26" height="32" rx="3"/><path d="M9 12h16M9 19h16M9 26h10"/><path class="hl" d="M36 10h22M36 17h22M36 24h22M36 31h14"/></svg>
+              <span class="opt-text"><b>Player details on the flyer</b><span>The public flyer shows the same player details captains see, not just the name and game ID.</span></span>
+              <span class="switch"><input type="checkbox" data-opt-toggle="flyerdetails" aria-label="Player details on the flyer"><i></i></span>
+            </label>
+            <p class="opt-needs" id="flyerdetails-needs">Turn on Player list for captains first.</p>
+            <div class="opt-body" hidden>
+              <p class="opt-note">Anyone with the flyer link sees the details you chose in step 2, the same as captains, and can sort and filter by them. Contact details like Discord, email and phone are left off, except the game ID column from step 2, which the flyer always shows.</p>
             </div>
           </div>
 

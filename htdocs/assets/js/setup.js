@@ -413,7 +413,7 @@
       var item = el('label.col-item', box,
         el('div.grow', el('b', label), el('div.col-sample', sampleFor(i))),
         isName ? el('span.pill.pill-accent', 'Name') : null,
-        i === state.idIndex ? el('span.pill', { title: T('Shown on the public player list and to every captain') }, isItems() ? 'ID' : 'Game ID') : null);
+        i === state.idIndex ? el('span.pill', { title: T('When you share the player list, every captain and the public flyer see this column') }, isItems() ? 'ID' : 'Game ID') : null);
       if (isName) item.classList.add('is-name');
       list.appendChild(item);
     });
@@ -552,9 +552,113 @@
   $('#tab-btn-basic').addEventListener('click', function () { showTab('basic'); });
   $('#tab-btn-advanced').addEventListener('click', function () { showTab('advanced'); });
 
+  // ---- Settings file: the rules and options as a small JSON file, so the next auction can load them in one go.
+  // Columns are saved by their header text, so a new CSV with the same headers picks the same ones.
+  // Per-captain amounts (bonus, overdraft, rank) are not saved: the captains change from one auction to the next.
+  var SETTINGS_FILE = { app: 'captain-auction', type: 'settings', version: 1 };
+  var FILE_SKIP = ['sub_column', 'captain_column'];
+
+  function labelAt(i) { return typeof i === 'number' && i >= 0 && i < state.labels.length ? state.labels[i] : null; }
+  function indexOfLabel(label) {
+    if (typeof label !== 'string') return -1;
+    var want = label.trim().toLowerCase();
+    for (var i = 0; i < state.labels.length; i++) if ((state.labels[i] || '').trim().toLowerCase() === want) return i;
+    return -1;
+  }
+
+  $('#settings-download').addEventListener('click', function () {
+    readSettings();
+    var st = state.settings;
+    var out = {};
+    Object.keys(st).forEach(function (key) {
+      if (FILE_SKIP.indexOf(key) < 0 && typeof st[key] === 'number') out[key] = st[key];
+    });
+    out.overdraft_penalty = st.overdraft_penalty || '';
+    out.words = st.words || {};
+    var file = {
+      app: SETTINGS_FILE.app, type: SETTINGS_FILE.type, version: SETTINGS_FILE.version,
+      saved_at: new Date().toISOString(),
+      mode: state.mode,
+      settings: out,
+      columns: {
+        id: labelAt(state.idIndex),
+        visible: state.visible.map(labelAt).filter(Boolean),
+        sub: labelAt(st.sub_column),
+        captain: labelAt(st.captain_column)
+      }
+    };
+    CA.download(CA.slug(state.title || 'auction') + '-settings.json', JSON.stringify(file, null, 2), 'application/json');
+  });
+
+  $('#settings-load').addEventListener('click', function () { $('#settings-file').click(); });
+  $('#settings-file').addEventListener('change', function () {
+    var input = this;
+    var picked = input.files && input.files[0];
+    input.value = '';   // the same file can be picked again later
+    if (!picked) return;
+    if (picked.size > 100000) { CA.toast('That file is too big to be a settings file.', 'bad'); return; }
+    var reader = new FileReader();
+    reader.onload = function () {
+      var file;
+      try { file = JSON.parse(String(reader.result)); } catch (e) { file = null; }
+      if (!file || file.app !== SETTINGS_FILE.app || file.type !== SETTINGS_FILE.type || !file.settings || typeof file.settings !== 'object') {
+        CA.toast('That isn\'t a Captain Auction settings file.', 'bad');
+        return;
+      }
+      applySettingsFile(file);
+    };
+    reader.onerror = function () { CA.toast('That file could not be read.', 'bad'); };
+    reader.readAsText(picked);
+  });
+
+  function applySettingsFile(file) {
+    var st = state.settings;
+    var given = file.settings;
+    // Only settings this page knows, as whole numbers; the server checks every limit again on save.
+    Object.keys(st).forEach(function (key) {
+      if (FILE_SKIP.indexOf(key) < 0 && typeof st[key] === 'number' && typeof given[key] === 'number' && isFinite(given[key])) st[key] = Math.round(given[key]);
+    });
+    ['tie_pause', 'hide_passes', 'step_zero', 'pool_always', 'flyer_details'].forEach(function (key) {
+      if (typeof given[key] === 'number') st[key] = given[key] ? 1 : 0;
+    });
+    if (typeof given.overdraft_penalty === 'string') st.overdraft_penalty = given.overdraft_penalty.slice(0, 200);
+    if (given.words && typeof given.words === 'object') {
+      var words = {};
+      Object.keys(CA.WORDS[0]).forEach(function (key) { if (typeof given.words[key] === 'string') words[key] = given.words[key].slice(0, 24); });
+      st.words = words;
+    }
+    if (file.mode === 'live' || file.mode === 'sealed') state.mode = file.mode;
+
+    var missing = [];
+    var cols = file.columns || {};
+    if (Array.isArray(cols.visible)) {
+      var visible = [];
+      cols.visible.forEach(function (label) {
+        var i = indexOfLabel(label);
+        if (i >= 0 && i !== state.nameIndex && visible.indexOf(i) < 0) visible.push(i); else if (i < 0) missing.push(label);
+      });
+      state.visible = visible.sort(function (a, b) { return a - b; });
+    }
+    if (cols.id) { var idAt = indexOfLabel(cols.id); if (idAt >= 0) state.idIndex = idAt; else missing.push(cols.id); }
+    st.sub_column = cols.sub ? indexOfLabel(cols.sub) : -1;
+    if (cols.sub && st.sub_column < 0) missing.push(cols.sub);
+    st.captain_column = cols.captain ? indexOfLabel(cols.captain) : -1;
+    if (cols.captain && st.captain_column < 0) missing.push(cols.captain);
+    if (st.captain_info && st.captain_column >= 0) fillCaptainInfo(true);
+
+    // Work the option switches out again from the loaded settings, then redraw everything that shows them.
+    adv = null;
+    applyWords();
+    renderRules();
+    CA.toast(missing.length
+      ? 'Settings loaded. These columns are not in this list, so they were skipped: ' + missing.join(', ') + '.'
+      : 'Settings loaded.', missing.length ? undefined : 'good');
+  }
+
   // ---- Advanced options: each is its own card with an on/off switch.
 
-  var OPTIONS = ['cap', 'overdraft', 'bonus', 'subs', 'keep', 'spend', 'pool', 'capinfo', 'words', 'reject'];
+  var OPTIONS = ['cap', 'overdraft', 'bonus', 'subs', 'keep', 'spend', 'stepzero', 'tie', 'hidepass', 'pool', 'poolalways', 'flyerdetails', 'capinfo', 'words', 'reject'];
+  var SEALED_ONLY = ['tie', 'hidepass'];
   var adv = null;          // which options are switched on
   var rulesReady = false;  // the rules form has been filled at least once
 
@@ -571,8 +675,13 @@
       spend: st.hold_back === 0,
       pool: !!st.player_list,
       capinfo: !!st.captain_info,
-      words: Object.keys(st.words).some(function (key) { return st.words[key]; }),
-      reject: !!st.allow_reject
+      words: Object.keys(st.words || {}).some(function (key) { return st.words[key]; }),
+      reject: !!st.allow_reject,
+      stepzero: !!st.step_zero,
+      tie: !!st.tie_pause,
+      hidepass: st.hide_passes !== 0,   // on unless switched off
+      poolalways: !!st.pool_always,
+      flyerdetails: !!st.flyer_details
     };
     return adv;
   }
@@ -580,7 +689,11 @@
   function bonusOf(c) { return getAdv().bonus ? (c.bonus || 0) : 0; }
 
   // Overdraft needs a max bid to go over. Substitutes fill empty spots at the end, so they need the free hand-out.
-  function optLocked(key) { return (key === 'overdraft' && !getAdv().cap) || (key === 'subs' && (getAdv().keep || isItems())) || (key === 'capinfo' && isItems()); }
+  // The always-open list and flyer details need the list shared. Tie pause and hidden passes only mean something with sealed bids.
+  function optLocked(key) {
+    return (key === 'overdraft' && !getAdv().cap) || (key === 'subs' && (getAdv().keep || isItems())) || (key === 'capinfo' && isItems()) ||
+      ((key === 'poolalways' || key === 'flyerdetails') && !getAdv().pool) || (SEALED_ONLY.indexOf(key) >= 0 && state.mode !== 'sealed');
+  }
   function optOn(key) { return getAdv()[key] && !optLocked(key); }
 
   function optCard(key) { return $('.opt-card[data-opt="' + key + '"]'); }
@@ -629,6 +742,9 @@
     });
     $('#od-needs').hidden = a.cap;
     $('#sub-needs').hidden = !a.keep;
+    $('#poolalways-needs').hidden = a.pool;
+    $('#flyerdetails-needs').hidden = a.pool;
+    SEALED_ONLY.forEach(function (key) { optCard(key).hidden = state.mode !== 'sealed'; });
     captainTable($('#bonus-list'), 'bonus', 'Bonus tokens');
     captainTable($('#od-list'), 'overdraft', 'Tokens they can go over by');
     if (optOn('capinfo')) renderCaptainInfo();
@@ -711,6 +827,12 @@
     st.captain_info = optOn('capinfo') ? 1 : 0;
     st.free_fill = a.keep ? 0 : 1;
     st.hold_back = a.spend ? 0 : 1;
+    st.step_zero = a.stepzero ? 1 : 0;
+    st.pool_always = optOn('poolalways') ? 1 : 0;
+    st.flyer_details = optOn('flyerdetails') ? 1 : 0;
+    // Kept as chosen while live bidding is picked, so switching modes back and forth doesn't lose them (they do nothing in live).
+    st.tie_pause = a.tie ? 1 : 0;
+    st.hide_passes = a.hidepass ? 1 : 0;
   }
 
   /** The column most likely to hold "willing to be a substitute" answers, or -1. */
@@ -948,7 +1070,9 @@
       var flyerUrl = CA.link('flyer.php', params.id, setup.flyer);
       list.appendChild(el('div.flyer-share',
         el('div.flyer-share-head', CA.svg(CA.icons.list, 16), el('b', T('Player list flyer')),
-          el('span.muted.small', 'A public page to look at only. Safe to post anywhere, like your Discord.')),
+          el('span.muted.small', T(state.settings.flyer_details
+            ? 'A public page to look at only. It shows the player details captains see (not contact columns, apart from the game ID). Post it anywhere, like your Discord.'
+            : 'A public page to look at only. It shows each player\'s name and game ID, and who drafted them. Post it anywhere, like your Discord.'))),
         el('div.flyer-share-row',
           el('div.url', { title: flyerUrl }, flyerUrl),
           el('a.btn.btn-sm', { href: flyerUrl, target: '_blank', rel: 'noopener' }, 'Open'),
