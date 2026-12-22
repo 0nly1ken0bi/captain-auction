@@ -66,6 +66,21 @@ jobs:
             touch -d "@$(git log -1 --format=%ct -- "$f")" "$f"
           done
 
+      # Visitors get compact scripts: comments and spacing removed, inner names shortened. The repo keeps the
+      # readable code. Each script keeps its commit time, so only changed ones are uploaded, and each is
+      # syntax-checked again before anything leaves the runner.
+      - name: Compact the JavaScript
+        run: |
+          npm install --prefix /tmp/terser --no-audit --no-fund --silent terser@5.51.4
+          for f in htdocs/assets/js/*.js; do
+            touch -r "$f" /tmp/stamp
+            /tmp/terser/node_modules/.bin/terser "$f" --compress --mangle --comments false --output "$f.min"
+            mv "$f.min" "$f"
+            touch -r /tmp/stamp "$f"
+            node --check "$f"
+          done
+          du -sh htdocs/assets/js
+
       # The top bar shows which build is live (short commit, linking to it in the repo it was deployed from).
       - name: Stamp the build number
         run: |

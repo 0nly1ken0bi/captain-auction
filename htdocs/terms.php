@@ -26,7 +26,7 @@ page_start('Terms', 'legal');
     <p>An auction room is only for its organiser and captains. Don't share an organiser or captain link with anyone else or open someone else's room to watch it: anyone holding a link sees the bidding as it happens and can bid or act for that captain or organiser. The player list link (the flyer) the organiser can share is separate and is fine to pass around: nobody can bid from it. Anyone with it sees the player names, game IDs, who drafted whom and for how much, plus any other player details the organiser chose to show on it, so organisers should check what it shows before posting it.</p>
 
     <h2>Deletion</h2>
-    <p>Auctions are deleted automatically as described on the <a href="privacy.php">privacy page</a>. Auctions that break these terms may be removed earlier.</p>
+    <p>Auctions are deleted automatically as described on the <a href="<?= e(page_url('privacy')) ?>">privacy page</a>. Auctions that break these terms may be removed earlier.</p>
 
     <h2>Liability</h2>
     <p>As far as the law allows, the people who run the site are not responsible for losses that come from using it, including lost data or the result of a draft.</p>

@@ -98,8 +98,12 @@
   CA.baseUrl = function () {
     return location.origin + location.pathname.replace(/[^/]*$/, '');
   };
+  /** A page's address: without ".php" where the server opens clean addresses (it says so on <html data-clean>). */
+  CA.page = function (page) {
+    return document.documentElement.getAttribute('data-clean') === '1' ? page.replace(/\.php$/, '') : page;
+  };
   CA.link = function (page, id, key) {
-    return CA.baseUrl() + page + '?a=' + encodeURIComponent(id) + (key ? '#' + key : '');
+    return CA.baseUrl() + CA.page(page) + '?a=' + encodeURIComponent(id) + (key ? '#' + key : '');
   };
 
   /** Pull ?a= and #key out of any pasted Captain Auction link. */
@@ -191,7 +195,7 @@
     if (button) button.disabled = true;
     CA.api('delete', { id: id, key: key, body: {} }).then(function () {
       CA.forgetAuction(id);
-      location.href = 'history.php';
+      location.href = CA.page('history.php');
     }).catch(function (error) {
       if (button) button.disabled = false;
       CA.toast(error.message, 'bad');

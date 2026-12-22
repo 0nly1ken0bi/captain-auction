@@ -45,6 +45,8 @@
     var status = S.auction.status;
     if (status === 'finished') return 0;
     if (live.on) return SAFETY_MS;
+    // Paused on a tie with the wheel on: the organiser may spin it any moment, and everyone should see it spin.
+    if (status === 'paused' && S.lot && S.lot.tie && S.auction.settings && S.auction.settings.tie_wheel) return 2000;
     if (status === 'setup' || status === 'paused') return 10000;
     return 2000;
   }
@@ -242,6 +244,8 @@
       CA.remember({ id: params.id, key: params.key, role: S.me.role, title: S.auction.title, captain: mine ? mine.name : null });
       document.title = S.auction.title + ' · Captain Auction';
       $('#room').hidden = false;
+      // Each person's own page layout (saved in their browser, organiser and captains separately).
+      if (CA.Layout) CA.Layout.init({ role: S.me.role });
     }
 
     if (S.lot && S.lot.status === 'open') seenOpenLots[S.lot.id] = true;
@@ -300,6 +304,8 @@
     } else if (poolOpen) {
       openPool(false);
     }
+    if (CA.Layout && status !== 'finished') actions.appendChild(CA.Layout.button());
+    else if (CA.Layout) CA.Layout.toggle(false);
     if (mine) {
       actions.appendChild(el('span.pill.pill-accent', { style: teamStyle(mine) }, el('span.swatch', { style: teamStyle(mine) }), ' ' + mine.name));
     } else if (isOrganiser()) {
@@ -686,6 +692,7 @@
     var stage = CA.clear($('#stage'));
     var lot = S.lot;
     var status = S.auction.status;
+    playWheel(lot);
 
     if (status === 'setup') {
       var me0 = me();
@@ -768,12 +775,110 @@
       var names = tie.captains.map(function (id) { var c = captain(id); return c ? c.name : '?'; }).join(', ');
       box.appendChild(el('p', names + ' all bid ' + CA.num(tie.amount) + '.'));
       box.appendChild(el('p.small', 'Sell now: the first of them to bid wins. Skip: the player goes to the back of the queue. Resume: bidding reopens with the clock reset so they can change their bids (the clock then runs out, nobody wins early).'));
+      if (settings().tie_wheel) {
+        box.appendChild(el('p.small', 'Spin the wheel: all ' + tie.captains.length + ' tied captains go on a wheel. It picks one at random and they win for ' + CA.num(tie.amount) + '. Everyone watches it spin.'));
+        box.appendChild(el('button.btn.btn-good.mt-2#wheel-btn', {
+          type: 'button',
+          onclick: function () {
+            var button = this;
+            if (!window.confirm(T('Spin the wheel? One of the ' + tie.captains.length + ' tied captains is picked at random and wins for ' + CA.num(tie.amount) + '. This cannot be changed after.'))) return;
+            CA.busy(button, CA.api('control', { id: params.id, key: params.key, body: { op: 'wheel' } }).then(function (data) {
+              apply(data);
+              schedule();
+            })).catch(function (error) { CA.toast(error.message, 'bad'); });
+          }
+        }, 'Spin the wheel'));
+      }
     } else if (tie.me) {
-      box.appendChild(el('p', 'Your bid is tied for the top. The organiser will settle it. If they resume, you can change your bid.'));
+      box.appendChild(el('p', 'Your bid is tied for the top. The organiser will settle it' + (settings().tie_wheel ? ', maybe with a spin of the wheel' : '') + '. If they resume, you can change your bid.'));
     } else {
       box.appendChild(el('p', 'The organiser will settle it.'));
     }
     return box;
+  }
+
+  // The tie wheel: the server already picked the winner. Every screen shows the tied captains on a wheel that spins and
+  // lands on them, timed from the server's clock so everyone sees it land together. Shown once per spin, over the whole page.
+  var wheelShown = null;
+  var WHEEL_FALLBACK = ['#7c5cff', '#ff4d6d', '#20c997', '#ffb020', '#38bdf8', '#f472b6', '#a3e635', '#fb923c'];
+  function playWheel(lot) {
+    var w = lot && lot.wheel;
+    if (!w || !w.captains || w.captains.length < 2) return;
+    var key = lot.id + ':' + w.at;
+    var end = w.at + w.ms;
+    var now = CA.serverNow();
+    if (wheelShown === key || now >= end) return;
+    wheelShown = key;
+
+    var ids = w.captains;
+    var n = ids.length;
+    var seg = 360 / n;
+    var ns = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '-100 -100 200 200');
+    svg.setAttribute('class', 'wheel-svg');
+    svg.setAttribute('aria-hidden', 'true');
+    var spin = document.createElementNS(ns, 'g');
+    var font = n <= 6 ? 11 : n <= 12 ? 8 : n <= 20 ? 6 : 4.5;
+    var maxChars = n <= 12 ? 14 : 10;
+    function point(deg, r) { var rad = (deg - 90) * Math.PI / 180; return (r * Math.cos(rad)).toFixed(2) + ' ' + (r * Math.sin(rad)).toFixed(2); }
+    ids.forEach(function (id, i) {
+      var c = captain(id);
+      var from = i * seg, to = (i + 1) * seg;
+      var path = document.createElementNS(ns, 'path');
+      path.setAttribute('d', 'M0 0 L' + point(from, 96) + ' A96 96 0 ' + (seg > 180 ? 1 : 0) + ' 1 ' + point(to, 96) + ' Z');
+      path.setAttribute('fill', (c && c.color) || WHEEL_FALLBACK[i % WHEEL_FALLBACK.length]);
+      path.setAttribute('class', 'wheel-seg');
+      spin.appendChild(path);
+      var name = c ? c.name : '?';
+      if (name.length > maxChars) name = name.slice(0, maxChars - 1) + '…';
+      var text = document.createElementNS(ns, 'text');
+      var mid = from + seg / 2;
+      text.setAttribute('transform', 'rotate(' + (mid - 90) + ') translate(56 0)');
+      text.setAttribute('text-anchor', 'middle');
+      text.setAttribute('dominant-baseline', 'middle');
+      text.setAttribute('font-size', String(font));
+      text.setAttribute('class', 'wheel-label');
+      text.textContent = name;
+      spin.appendChild(text);
+    });
+    var hub = document.createElementNS(ns, 'circle');
+    hub.setAttribute('r', '12'); hub.setAttribute('class', 'wheel-hub');
+    svg.appendChild(spin);
+    svg.appendChild(hub);
+
+    var winner = captain(w.winner);
+    var result = el('p.wheel-result', { 'aria-live': 'polite' }, '');
+    var scrim = el('div.wheel-scrim', { role: 'dialog', 'aria-modal': 'true', 'aria-label': T('Tie wheel') },
+      el('div.wheel-card',
+        el('p.eyebrow', T('Tie for the top bid')),
+        el('h2', lot.player ? lot.player.name : ''),
+        el('p.muted.small', n + T(' captains on the wheel. The winner gets the player for ') + CA.num(lot.top_bid || 0) + ' tokens.'),
+        el('div.wheel-wrap', el('div.wheel-pointer'), svg),
+        result));
+    document.body.appendChild(scrim);
+
+    // Land the winner's slice under the pointer at the top, a little off centre so it doesn't look staged.
+    var at = ids.indexOf(w.winner);
+    var jitter = (Math.random() - 0.5) * seg * 0.6;
+    var turn = 360 * Math.max(4, Math.min(8, 3 + Math.round(n / 4))) - (at * seg + seg / 2) - jitter;
+    var hold = 2500;
+    var spinMs = Math.max(0, end - hold - now);
+    function landed() {
+      result.textContent = (winner ? winner.name : '?') + T(' wins ') + (lot.player ? lot.player.name : '') + T(' for ') + CA.num(lot.top_bid || 0) + ' tokens';
+      scrim.classList.add('done');
+    }
+    if (spinMs < 400) {
+      spin.style.transform = 'rotate(' + turn + 'deg)';
+      landed();
+    } else {
+      spin.style.transition = 'transform ' + spinMs + 'ms cubic-bezier(0.2, 0.55, 0.15, 1)';
+      requestAnimationFrame(function () { requestAnimationFrame(function () { spin.style.transform = 'rotate(' + turn + 'deg)'; }); });
+      setTimeout(landed, spinMs + 50);
+    }
+    function close() { if (scrim.parentNode) scrim.parentNode.removeChild(scrim); }
+    setTimeout(close, Math.max(0, end - CA.serverNow()) + 800);
+    scrim.addEventListener('click', function () { if (scrim.classList.contains('done')) close(); });
   }
 
   // A captain's starred player on the block: a badge by the name, a gold stage, and one toast per lot.
@@ -1009,7 +1114,7 @@
       if (myBid !== null) baseStatus = ['Your hidden bid: ' + CA.num(myBid) + T(' tokens. Place another to replace it until the clock runs out or every captain has decided.'), 'good'];
       else if (passed) baseStatus = [T('You passed. You can still bid until the clock runs out or every captain has decided.'), ''];
       else baseStatus = ['Only the organiser can see your amount before the reveal. Highest bid wins; ' +
-        (st.tie_pause ? 'a tie pauses the auction for the organiser to settle.' : 'a tie goes to whoever bid first.'), ''];
+        (st.tie_pause ? (st.tie_wheel ? 'a tie pauses the auction for the organiser to settle, maybe with a spin of the wheel.' : 'a tie pauses the auction for the organiser to settle.') : 'a tie goes to whoever bid first.'), ''];
     }
     input.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.repeat) placeButton.press(); });
     setStatus(baseStatus[0], baseStatus[1]);
@@ -1136,6 +1241,7 @@
       case 'decided': return who + ' made their choice on ' + e.player;
       // Only the organiser is sent the amount and who tied.
       case 'tie': return 'Tie for the top bid on ' + e.player + (e.amount ? ' at ' + CA.num(e.amount) : '') + (e.note ? ' (' + e.note + ')' : '') + '. Paused for the organiser to settle it';
+      case 'wheel': return 'The wheel picked ' + who + ' for ' + e.player + (e.note ? ' (on the wheel: ' + e.note + ')' : '');
       case 'sold': return e.player + T(' joins ') + team + ' for ' + CA.num(e.amount);
       case 'unsold': return e.player + ' got no bids and goes to the back of the queue';
       case 'skip': return e.player + ' was skipped to the back of the queue';
@@ -1157,9 +1263,9 @@
     var feed = CA.clear($('#feed'));
     S.feed.forEach(function (e) {
       var c = captain(e.captain);
-      var cls = e.type === 'sold' || e.type === 'free' ? 'li.sold' : (['start', 'pause', 'resume', 'round', 'finish', 'skip', 'unsold', 'undo', 'undrafted', 'reject', 'overdraft', 'setaside', 'tie'].indexOf(e.type) >= 0 ? 'li.sys' : 'li');
+      var cls = e.type === 'sold' || e.type === 'free' ? 'li.sold' : (['start', 'pause', 'resume', 'round', 'finish', 'skip', 'unsold', 'undo', 'undrafted', 'reject', 'overdraft', 'setaside', 'tie', 'wheel'].indexOf(e.type) >= 0 ? 'li.sys' : 'li');
       // What happened to a player stays at the left edge; the bids and pauses on the way there sit indented under it.
-      if (['bid', 'sealed', 'pass', 'decided', 'pause', 'resume', 'reject', 'tie'].indexOf(e.type) >= 0) cls += '.sub';
+      if (['bid', 'sealed', 'pass', 'decided', 'pause', 'resume', 'reject', 'tie', 'wheel'].indexOf(e.type) >= 0) cls += '.sub';
       feed.appendChild(el(cls, { style: teamStyle(c) }, el('span.dot'), el('span', eventText(e)), el('span.when', CA.timeOfDay(e.at))));
     });
     if (!S.feed.length) feed.appendChild(el('li.sys', 'Nothing yet.'));

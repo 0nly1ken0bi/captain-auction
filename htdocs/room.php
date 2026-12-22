@@ -33,16 +33,31 @@ page_start('Auction', 'room');
       <div class="link-list" id="link-list"></div>
     </section>
 
+    <!-- Page layout: each person picks how the blocks below sit on their own screen (layout.js, saved in this browser). -->
+    <section class="card card-tight stack mt-3" id="layout-card" hidden>
+      <div class="card-head">
+        <div class="grow">
+          <h2 class="section-title">Page layout</h2>
+          <p class="muted small">Pick a layout, then move the blocks where you want them. This only changes your screen and is saved in this browser. On a phone the blocks stack in the same order, top left first.</p>
+        </div>
+      </div>
+      <div class="stack" id="layout-body"></div>
+      <div class="row">
+        <button type="button" class="btn btn-sm" id="layout-reset">Back to the standard layout</button>
+        <button type="button" class="btn btn-sm btn-primary" id="layout-done">Done</button>
+      </div>
+    </section>
+
+    <!-- Each direct child with data-panel is one block of the layout grid. -->
     <div class="room mt-3" id="room-live">
-      <div class="room-main">
         <!-- The player on the block and the bid box. With "always show the player list" on, these stay in view while the page scrolls. -->
-        <div class="room-focus" id="room-focus">
+        <div class="room-focus panel" id="room-focus" data-panel="stage">
           <section class="stage" id="stage" aria-live="polite"></section>
           <section class="card card-tight" id="bid-card" hidden></section>
         </div>
         <!-- Before the start: the captain's own player list, where they star who they want (shared list only).
              With "always show the player list" on, it stays here for everyone while the auction runs. -->
-        <section class="card card-tight stack" id="pick-card" hidden>
+        <section class="card card-tight stack panel" id="pick-card" data-panel="list" hidden>
           <div class="card-head">
             <div class="grow">
               <h2 class="section-title" id="pick-title">Pick the players you want</h2>
@@ -68,12 +83,11 @@ page_start('Auction', 'room');
           <div class="pick-filters" id="pick-filters" hidden></div>
           <div class="flyer-grid pick-grid" id="pick-list" aria-live="polite"></div>
         </section>
-        <section class="card card-tight" id="feed-card">
+        <section class="card card-tight panel" id="feed-card" data-panel="feed">
           <div class="card-head"><h2 class="section-title">Activity</h2><span class="tiny muted" id="feed-count"></span></div>
           <ul class="feed" id="feed"></ul>
         </section>
-      </div>
-      <aside class="room-side">
+      <aside class="room-side panel" data-panel="teams">
         <div class="row row-between"><h2 class="section-title">Teams</h2><span class="tiny muted" id="pool-left"></span></div>
         <div class="teams" id="teams"></div>
       </aside>
@@ -123,4 +137,4 @@ page_start('Auction', 'room');
   </footer>
 </aside>
 <?php
-page_end(['pool.js', 'room.js']);
+page_end(['pool.js', 'layout.js', 'room.js']);

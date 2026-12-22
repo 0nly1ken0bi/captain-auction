@@ -369,6 +369,62 @@ place_sealed_bid($finId, $fc, open_lot($finId), null);
 organiser_control($finId, 'finish');
 $s = state($finId);
 check($s['auction']['status'] === 'finished' && captain_state($s, $fa)['roster'][0]['price'] === 15, 'Finish on an open tie: the first to bid wins, no pause');
+// The tie wheel: off unless chosen; when on, one of the tied captains wins at random at the tied price.
+[$created, $setup] = setup_auction('sealed', 3, ['start_tokens' => 100, 'team_size' => 2, 'min_bid' => 10, 'sealed_seconds' => 30, 'tie_pause' => 1]);
+$noWheel = $created['id'];
+[$na, $nb, $nc] = array_map(fn ($c) => $c['id'], $setup['captains']);
+check($setup['settings']['tie_wheel'] === 0, 'tie wheel is off by default');
+start_auction($noWheel);
+run_clock($noWheel);
+place_sealed_bid($noWheel, $na, open_lot($noWheel), 15);
+place_sealed_bid($noWheel, $nb, open_lot($noWheel), 15);
+place_sealed_bid($noWheel, $nc, open_lot($noWheel), null);
+expect_error(fn () => organiser_control($noWheel, 'wheel'), 'not switched on', 'no wheel unless it was chosen in setup');
+[$created, $setup] = setup_auction('sealed', 6, ['start_tokens' => 100, 'team_size' => 2, 'min_bid' => 10, 'sealed_seconds' => 30, 'intermission_seconds' => 5, 'tie_pause' => 1, 'tie_wheel' => 1],
+    array_map(fn ($n) => ['name' => $n], ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot']));
+$wheelId = $created['id'];
+$w = array_map(fn ($c) => $c['id'], $setup['captains']);
+check($setup['settings']['tie_wheel'] === 1, 'tie wheel setting is saved');
+start_auction($wheelId);
+run_clock($wheelId);
+expect_error(fn () => organiser_control($wheelId, 'wheel'), 'no tie', 'no wheel while nothing is tied');
+$wheelLot = open_lot($wheelId);
+foreach ([0, 1, 2, 3] as $i) {
+    place_sealed_bid($wheelId, $w[$i], $wheelLot, 20);
+    advance(500);
+}
+place_sealed_bid($wheelId, $w[4], $wheelLot, 12);
+place_sealed_bid($wheelId, $w[5], $wheelLot, null);
+check(state($wheelId)['auction']['status'] === 'paused', 'four-way tie pauses');
+$spunAt = now_ms();
+organiser_control($wheelId, 'wheel');
+$s = state($wheelId);
+$tiedFour = [$w[0], $w[1], $w[2], $w[3]];
+check($s['lot']['status'] === 'sold' && in_array($s['lot']['top_captain'], $tiedFour, true) && $s['lot']['top_bid'] === 20, 'wheel: one of the tied captains wins at the tied price');
+check($s['auction']['status'] === 'live' && $s['auction']['next_lot_at'] === $spunAt + CA_WHEEL_MS + 5000, 'wheel: the auction carries on after the spin and the usual pause');
+check(captain_state($s, $s['lot']['top_captain'])['tokens'] === 80, 'wheel: the winner pays the tied bid');
+$asLow = state($wheelId, $w[4]);
+check($asLow['lot']['wheel']['captains'] === $tiedFour && $asLow['lot']['wheel']['winner'] === $s['lot']['top_captain'] && $asLow['lot']['wheel']['ms'] === CA_WHEEL_MS, 'wheel: every captain gets who was on the wheel and who won');
+$wheelEvents = array_values(array_filter($asLow['feed'], fn ($e) => $e['type'] === 'wheel'));
+check(count($wheelEvents) === 1 && $wheelEvents[0]['captain'] === $s['lot']['top_captain'] && $wheelEvents[0]['note'] === 'Alpha, Bravo, Charlie, Delta', 'wheel: the feed says who the wheel picked and who was on it');
+expect_error(fn () => organiser_control($wheelId, 'wheel'), 'no tie', 'the wheel cannot spin twice');
+// Many spins: every tied captain can win (random, not first bid).
+$winners = [];
+for ($i = 0; $i < 40; $i++) {
+    [$created, $setup] = setup_auction('sealed', 3, ['start_tokens' => 100, 'team_size' => 2, 'min_bid' => 10, 'sealed_seconds' => 30, 'tie_pause' => 1, 'tie_wheel' => 1]);
+    $rid = $created['id'];
+    $r = array_map(fn ($c) => $c['id'], $setup['captains']);
+    start_auction($rid);
+    run_clock($rid);
+    place_sealed_bid($rid, $r[0], open_lot($rid), 10);
+    advance(100);
+    place_sealed_bid($rid, $r[1], open_lot($rid), 10);
+    advance(100);
+    place_sealed_bid($rid, $r[2], open_lot($rid), 10);
+    organiser_control($rid, 'wheel');
+    $winners[array_search(state($rid)['lot']['top_captain'], $r, true)] = true;
+}
+check(count($winners) === 3, 'wheel: over many spins every tied captain wins sometimes');
 $s = $sealedState;
 
 [$created, $setup] = setup_auction('live', 6, ['start_tokens' => 100, 'team_size' => 2, 'min_bid' => 10, 'increment' => 5]);

@@ -1,6 +1,18 @@
 Options -Indexes
 DirectoryIndex index.php index.html
 
+# Clean page addresses: /room opens room.php, so links don't show ".php".
+# Old links ending in .php keep working (the page tidies the address bar itself, with no extra request).
+# CA_CLEAN tells the pages the rewrite works, so they only write clean links where they will open.
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteRule ^ - [E=CA_CLEAN:1]
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteCond %{REQUEST_FILENAME}.php -f
+  RewriteRule ^([A-Za-z0-9_-]+)$ $1.php [L,QSA]
+</IfModule>
+
 <IfModule mod_headers.c>
   Header always set X-Content-Type-Options "nosniff"
   Header always set Referrer-Policy "no-referrer"

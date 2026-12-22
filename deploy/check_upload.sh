@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # After a deploy, download every changed file back from the server, compare it
-# byte for byte with the repo copy, and upload again anything that differs.
+# byte for byte with the copy that was uploaded (scripts already compacted), and upload again anything that differs.
 # Usage: deploy/check_upload.sh <commit before this push>
 # Env:   FTP_HOST FTP_USER FTP_PASS REMOTE_DIR
 set -euo pipefail

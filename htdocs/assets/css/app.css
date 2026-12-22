@@ -509,11 +509,89 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 
 /* ---------------------------------------------------------------- auction room */
 
+/* The room is a grid of blocks (data-panel): the player up for bids, the player list, the activity feed, the teams.
+   Each person picks the layout for their own screen (layout.js sets --gr / --gc / order on every block).
+   On a phone the blocks stack, top-left first. */
 .room { display: grid; gap: var(--sp-4); grid-template-columns: 1fr; }
-@media (min-width: 1000px) { .room { grid-template-columns: minmax(0, 1fr) 360px; align-items: start; } }
-.room-main { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+.room > .panel { min-width: 0; }
+/* A block taken off the page (or hidden by the room) never shows, whatever the grid rules below say. */
+.room > .panel-off, .room > .panel[hidden] { display: none !important; }
 .room-side { display: flex; flex-direction: column; gap: var(--sp-4); }
-@media (min-width: 1000px) { .room-side { position: sticky; top: 76px; } }
+#room-live .teams { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+@media (min-width: 1000px) {
+  body.has-room-grid .wrap { max-width: 1600px; }
+  /* The grid fills the window under the header. The player up for bids always gets the height it needs (its rows
+     grow to fit it); the other blocks share what is left and scroll inside their own slot (contain: size keeps
+     their content from stretching the rows). */
+  .room.room-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(auto, 1fr));
+    height: var(--grid-h, calc(100vh - 160px)); align-items: stretch;
+  }
+  .room.room-grid > .panel { grid-row: var(--gr); grid-column: var(--gc); min-height: 0; align-self: stretch; }
+  .room.room-grid > #feed-card, .room.room-grid > #pick-card, .room.room-grid > .room-side {
+    display: flex; flex-direction: column; overflow: hidden; contain: size; min-height: 220px;
+  }
+  .room.room-grid #feed { flex: 1 1 auto; min-height: 0; max-height: none; }
+  .room.room-grid #pick-list, .room.room-grid .room-side .teams {
+    flex: 1 1 auto; min-height: 0; overflow: auto; align-content: start; grid-auto-rows: max-content;
+  }
+  .room.room-grid > .room-focus { position: static; margin-top: 0; padding-top: 0; box-shadow: none; background: none; min-height: auto; }
+  .room.room-grid > .room-focus > * { flex-shrink: 0; }
+}
+
+/* The tie wheel: over the whole page while it spins, so nothing underneath gives the winner away. */
+.wheel-scrim {
+  position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: var(--sp-4);
+  background: rgba(5, 8, 20, 0.78); backdrop-filter: blur(3px);
+}
+.wheel-card {
+  width: min(520px, 100%); text-align: center; padding: var(--sp-5, 24px) var(--sp-4);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+}
+.wheel-card h2 { margin: 2px 0 4px; }
+.wheel-wrap { position: relative; width: min(400px, 80vw); aspect-ratio: 1; margin: var(--sp-4) auto var(--sp-3); }
+.wheel-svg { width: 100%; height: 100%; display: block; }
+.wheel-svg g { transform-origin: 0 0; transform-box: view-box; }
+.wheel-seg { stroke: rgba(0, 0, 0, 0.35); stroke-width: 0.6; }
+.wheel-label { fill: #fff; font-weight: 800; paint-order: stroke; stroke: rgba(0, 0, 0, 0.55); stroke-width: 1.4px; }
+.wheel-hub { fill: var(--surface); stroke: var(--line-strong, var(--line)); stroke-width: 2; }
+.wheel-pointer {
+  position: absolute; left: 50%; top: -6px; z-index: 1; transform: translateX(-50%);
+  width: 0; height: 0; border-left: 14px solid transparent; border-right: 14px solid transparent; border-top: 26px solid var(--ink);
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5));
+}
+.wheel-result { min-height: 1.6em; font-size: 1.2rem; font-weight: 800; margin: 0; }
+.wheel-scrim.done .wheel-result { color: var(--good, var(--accent)); }
+.wheel-scrim.done { cursor: pointer; }
+@media (prefers-reduced-motion: reduce) { .wheel-svg g { transition: none !important; } }
+
+/* The layout picker */
+.btn-layout[aria-expanded="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
+.layout-presets { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.layout-preset {
+  width: 64px; height: 52px; padding: 4px; cursor: pointer;
+  border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-2);
+}
+.layout-preset:hover:not(:disabled) { border-color: var(--accent); }
+.layout-preset[aria-pressed="true"] { border: 2px solid var(--accent); background: var(--accent-soft); }
+.layout-preset:disabled { opacity: 0.35; cursor: not-allowed; }
+.mini-grid { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); gap: 2px; width: 100%; height: 100%; }
+.mini-grid i { border-radius: 2px; background: var(--surface-3); border: 1px solid var(--line-strong); }
+.mini-grid i.lead { background: var(--accent-soft); border-color: var(--accent); }
+.layout-board { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 60px); gap: var(--sp-2); max-width: 560px; }
+.layout-slot {
+  padding: var(--sp-2); cursor: grab; font-weight: 700; color: var(--ink-2);
+  border: 1px dashed var(--line-strong); border-radius: var(--r); background: var(--surface-2);
+}
+.layout-slot.lead { border-style: solid; border-color: var(--accent); color: var(--ink); }
+.layout-tray {
+  display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; min-height: 48px;
+  padding: var(--sp-2) var(--sp-3); border: 1px dashed var(--line); border-radius: var(--r);
+}
+.layout-chip { padding: 6px 12px; cursor: grab; font-weight: 600; border: 1px solid var(--line-strong); border-radius: var(--r-full); background: var(--surface); }
+.layout-slot.picked, .layout-chip.picked { outline: 2px solid var(--accent-2); outline-offset: 1px; background: var(--accent-soft); }
+.layout-slot.drop-on, .layout-chip.drop-on { border-color: var(--accent-2); background: var(--accent-soft); }
+.layout-slot.dragging, .layout-chip.dragging { opacity: 0.5; }
 /* The player on the block and the bid box. With "always show the player list" on they stay in view while the
    activity feed scrolls under them (big enough screens only: on a phone the pinned list already takes the bottom). */
 .room-focus { display: flex; flex-direction: column; gap: var(--sp-4); }
@@ -649,7 +727,6 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
 .org-bar .label { margin-right: auto; color: var(--warn); text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.72rem; }
 
 .teams { display: grid; gap: var(--sp-3); grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
-.room-side .teams { grid-template-columns: 1fr; }
 .team {
   border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface);
   overflow: hidden; border-top: 4px solid var(--team);

@@ -33,6 +33,7 @@ const CA_SETTING_LIMITS = [
     'captain_info'         => [0, 1],
     'captain_column'       => [-1, 29],
     'tie_pause'            => [0, 1],
+    'tie_wheel'            => [0, 1],
     'hide_passes'          => [0, 1],
     'step_zero'            => [0, 1],
     'pool_always'          => [0, 1],
@@ -70,6 +71,9 @@ const CA_DEFAULT_SETTINGS = [
     'captain_column'       => -1,
     // Sealed bids: a tie for the top bid pauses the auction so the organiser can settle it. 0 = whoever bid first wins.
     'tie_pause'            => 0,
+    // With the tie pause on: the organiser also gets a Spin the wheel button. The server picks one tied captain at random
+    // and they win at the tied price; every screen shows the wheel landing on them.
+    'tie_wheel'            => 0,
     // Sealed bids: captains never see who passed, only that a captain has decided. The organiser's log keeps every pass.
     'hide_passes'          => 1,
     // The minus buttons on the bid card can go down to 0 instead of stopping at the lowest bid allowed.
@@ -80,6 +84,9 @@ const CA_DEFAULT_SETTINGS = [
     // apart from the game ID column, which is always shown). 0 = the flyer shows only each player's name and game ID.
     'flyer_details'        => 0,
 ];
+
+/** How long every screen shows the tie wheel spinning and landing, before the usual pause between players starts. */
+const CA_WHEEL_MS = 10000;
 
 const CA_WORD_LENGTH = 24;
 
@@ -683,8 +690,9 @@ function advance_auction(array $auction): void
 /**
  * Closes the open lot: the top bid wins, or the player goes back for a later round.
  * $forced = the organiser closed it (Sell now / Finish), so a sealed tie goes to whoever bid first instead of pausing.
+ * $pick = the tied captain the wheel picked (sealed only): they win at the top bid instead of whoever bid first.
  */
-function resolve_lot(array $auction, array $lot, bool $forced = false): void
+function resolve_lot(array $auction, array $lot, bool $forced = false, ?int $pick = null): void
 {
     $settings = auction_settings($auction);
     $winnerId = null;
@@ -719,7 +727,7 @@ function resolve_lot(array $auction, array $lot, bool $forced = false): void
             log_event($auction, 'reveal', ['lot_id' => (int) $lot['id'], 'player_id' => (int) $lot['player_id'], 'captain_id' => (int) $bid['captain_id'], 'amount' => (int) $bid['amount']]);
         }
         if ($bids) {
-            $winnerId = (int) $bids[0]['captain_id'];
+            $winnerId = $pick ?? (int) $bids[0]['captain_id'];
             $price = (int) $bids[0]['amount'];
         }
     }
@@ -1064,6 +1072,32 @@ function organiser_control(string $auctionId, string $operation): void
                 resolve_lot($auction, $lot, true);
                 return;
 
+            case 'wheel':
+                // Paused on a sealed tie: the server picks one of the tied captains at random and they win at the tied price.
+                if (!$settings['tie_pause'] || !$settings['tie_wheel']) {
+                    throw new AuctionError('The tie wheel is not switched on for this auction.');
+                }
+                if (!$lotOpen || $lot['mode'] !== 'sealed' || $auction['status'] !== 'paused' || !lot_was_tied($auction, (int) $lot['id'])) {
+                    throw new AuctionError('There is no tie to settle right now.');
+                }
+                $bids = db_all('SELECT captain_id, amount FROM ca_bids WHERE lot_id = ? AND amount IS NOT NULL ORDER BY amount DESC, created_at ASC, id ASC', [(int) $lot['id']]);
+                $tied = sealed_tie($bids);
+                if (!$tied) {
+                    throw new AuctionError('There is no tie to settle right now.');
+                }
+                $winner = $tied[random_int(0, count($tied) - 1)];
+                $names = array_column(db_all(
+                    'SELECT name FROM ca_captains WHERE id IN (' . implode(',', array_fill(0, count($tied), '?')) . ') ORDER BY sort_order, id',
+                    $tied
+                ), 'name');
+                log_event($auction, 'wheel', ['lot_id' => (int) $lot['id'], 'player_id' => (int) $lot['player_id'], 'captain_id' => $winner, 'amount' => (int) $bids[0]['amount'], 'note' => implode(', ', $names)]);
+                // Back to live so the next player is scheduled, with time for every screen to watch the wheel first.
+                db_exec("UPDATE ca_auctions SET status = 'live', paused_remaining_ms = NULL WHERE id = ?", [$auctionId]);
+                $auction['status'] = 'live';
+                resolve_lot($auction, $lot, true, $winner);
+                db_exec('UPDATE ca_auctions SET next_lot_at = next_lot_at + ? WHERE id = ? AND next_lot_at IS NOT NULL', [CA_WHEEL_MS, $auctionId]);
+                return;
+
             case 'skip':
                 if (!$lotOpen) {
                     throw new AuctionError(say($settings, 'No player is up for bidding right now.'));
@@ -1343,6 +1377,17 @@ function auction_state(string $auctionId, array $access, int $sinceVersion = 0):
                 'amount'  => $bid['amount'] === null ? null : (int) $bid['amount'],
                 'at'      => (int) $bid['created_at'],
             ], array_slice($shown, 0, 30));
+        }
+        // The tie wheel settled this player: everyone gets who was on it and who it landed on, so every screen plays the spin.
+        $spin = $lot['mode'] === 'sealed' ? db_one("SELECT captain_id, at_ms FROM ca_events WHERE auction_id = ? AND lot_id = ? AND type = 'wheel' ORDER BY id DESC LIMIT 1", [$auctionId, (int) $lot['id']]) : null;
+        if ($spin) {
+            $sealed = db_all('SELECT captain_id, amount FROM ca_bids WHERE lot_id = ? AND amount IS NOT NULL ORDER BY amount DESC, created_at ASC, id ASC', [(int) $lot['id']]);
+            $lotState['wheel'] = [
+                'captains' => sealed_tie($sealed),
+                'winner'   => (int) $spin['captain_id'],
+                'at'       => (int) $spin['at_ms'],
+                'ms'       => CA_WHEEL_MS,
+            ];
         }
     }
 

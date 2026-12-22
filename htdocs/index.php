@@ -41,7 +41,7 @@ page_start('', 'home', $counts);
         <input class="input input-lg" id="title" name="title" maxlength="80" placeholder="e.g. Season 3 Draft" required>
       </label>
       <button class="btn btn-primary btn-lg btn-block" type="submit" id="create-btn">Create auction</button>
-      <p class="hint center">Already running one? Open it from <a href="history.php">Past auctions</a> or your organiser link.</p>
+      <p class="hint center">Already running one? Open it from <a href="<?= e(page_url('history')) ?>">Past auctions</a> or your organiser link.</p>
     </form>
   </section>
 </main>

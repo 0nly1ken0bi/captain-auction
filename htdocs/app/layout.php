@@ -16,6 +16,18 @@ function asset(string $path): string
     return $path . '?v=' . (is_file($file) ? filemtime($file) : '1');
 }
 
+/** True where the server opens /room as room.php (.htaccess marks it with CA_CLEAN; the dev server too). */
+function clean_urls(): bool
+{
+    return !empty($_SERVER['CA_CLEAN']) || !empty($_SERVER['REDIRECT_CA_CLEAN']);
+}
+
+/** A page's address, without ".php" where clean addresses work. */
+function page_url(string $page): string
+{
+    return clean_urls() ? $page : $page . '.php';
+}
+
 /** The build.json the deploy workflow stamps into app/. Local copies have none. */
 function build_file(): ?array
 {
@@ -64,9 +76,20 @@ function page_start(string $title, string $pageName, ?array $counts = null): voi
     $fullTitle = $title === '' ? 'Captain Auction' : $title . ' · Captain Auction';
     ?>
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="dark"<?= clean_urls() ? ' data-clean="1"' : '' ?>>
 <head>
 <meta charset="utf-8">
+<?php if (clean_urls()): ?>
+<script>
+// An old link ending in .php: show the clean address instead (same page, no new request).
+(function () {
+  var p = location.pathname;
+  if (/\.php$/.test(p) && history.replaceState) {
+    history.replaceState(null, '', p.replace(/(^|\/)index\.php$/, '$1').replace(/\.php$/, '') + location.search + location.hash);
+  }
+})();
+</script>
+<?php endif; ?>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Run a player draft auction: captains bid tokens to build their teams.">
 <meta name="robots" content="noindex">
@@ -111,7 +134,7 @@ function page_start(string $title, string $pageName, ?array $counts = null): voi
     <span class="nav-build">local</span>
     <?php endif; ?>
     <span class="nav-sep" aria-hidden="true"></span>
-    <a class="nav-link" href="history.php">Past auctions</a>
+    <a class="nav-link" href="<?= e(page_url('history')) ?>">Past auctions</a>
     <button type="button" class="icon-btn" id="theme-toggle" aria-label="Switch light or dark theme" title="Switch theme">
       <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></g></svg>
       <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="currentColor"/></svg>
@@ -125,8 +148,8 @@ function page_end(array $scripts = []): void
 {
     ?>
 <footer class="site-foot">
-  <a href="privacy.php">Privacy</a>
-  <a href="terms.php">Terms</a>
+  <a href="<?= e(page_url('privacy')) ?>">Privacy</a>
+  <a href="<?= e(page_url('terms')) ?>">Terms</a>
   <a href="<?= e(CA_REPO_URL) ?>/issues" target="_blank" rel="noopener">Help</a>
 </footer>
 <div class="toasts" id="toasts" aria-live="polite"></div>

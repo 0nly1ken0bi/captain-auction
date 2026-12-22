@@ -618,7 +618,7 @@
     Object.keys(st).forEach(function (key) {
       if (FILE_SKIP.indexOf(key) < 0 && typeof st[key] === 'number' && typeof given[key] === 'number' && isFinite(given[key])) st[key] = Math.round(given[key]);
     });
-    ['tie_pause', 'hide_passes', 'step_zero', 'pool_always', 'flyer_details'].forEach(function (key) {
+    ['tie_pause', 'tie_wheel', 'hide_passes','step_zero', 'pool_always', 'flyer_details'].forEach(function (key) {
       if (typeof given[key] === 'number') st[key] = given[key] ? 1 : 0;
     });
     if (typeof given.overdraft_penalty === 'string') st.overdraft_penalty = given.overdraft_penalty.slice(0, 200);
@@ -657,8 +657,8 @@
 
   // ---- Advanced options: each is its own card with an on/off switch.
 
-  var OPTIONS = ['cap', 'overdraft', 'bonus', 'subs', 'keep', 'spend', 'stepzero', 'tie', 'hidepass', 'pool', 'poolalways', 'flyerdetails', 'capinfo', 'words', 'reject'];
-  var SEALED_ONLY = ['tie', 'hidepass'];
+  var OPTIONS = ['cap', 'overdraft', 'bonus', 'subs', 'keep', 'spend', 'stepzero', 'tie', 'tiewheel', 'hidepass', 'pool', 'poolalways', 'flyerdetails', 'capinfo', 'words', 'reject'];
+  var SEALED_ONLY = ['tie', 'tiewheel', 'hidepass'];
   var adv = null;          // which options are switched on
   var rulesReady = false;  // the rules form has been filled at least once
 
@@ -679,6 +679,7 @@
       reject: !!st.allow_reject,
       stepzero: !!st.step_zero,
       tie: !!st.tie_pause,
+      tiewheel: !!st.tie_pause && !!st.tie_wheel,
       hidepass: st.hide_passes !== 0,   // on unless switched off
       poolalways: !!st.pool_always,
       flyerdetails: !!st.flyer_details
@@ -690,8 +691,9 @@
 
   // Overdraft needs a max bid to go over. Substitutes fill empty spots at the end, so they need the free hand-out.
   // The always-open list and flyer details need the list shared. Tie pause and hidden passes only mean something with sealed bids.
+  // The tie wheel is a button on the tie pause, so it needs the tie pause.
   function optLocked(key) {
-    return (key === 'overdraft' && !getAdv().cap) || (key === 'subs' && (getAdv().keep || isItems())) || (key === 'capinfo' && isItems()) ||
+    return (key === 'overdraft' && !getAdv().cap) || (key === 'tiewheel' && !getAdv().tie) || (key === 'subs' && (getAdv().keep || isItems())) || (key === 'capinfo' && isItems()) ||
       ((key === 'poolalways' || key === 'flyerdetails') && !getAdv().pool) || (SEALED_ONLY.indexOf(key) >= 0 && state.mode !== 'sealed');
   }
   function optOn(key) { return getAdv()[key] && !optLocked(key); }
@@ -706,6 +708,7 @@
       var a = getAdv();
       a[key] = box.checked;
       if (key === 'cap' && !box.checked) a.overdraft = false;
+      if (key === 'tie' && !box.checked) a.tiewheel = false;
       if (key === 'words' && !box.checked) { state.settings.words = {}; applyWords(); }
       if (key === 'capinfo' && box.checked) {
         if (!(state.settings.captain_column >= 0)) state.settings.captain_column = guessCaptainColumn();
@@ -744,6 +747,7 @@
     $('#sub-needs').hidden = !a.keep;
     $('#poolalways-needs').hidden = a.pool;
     $('#flyerdetails-needs').hidden = a.pool;
+    $('#tiewheel-needs').hidden = a.tie;
     SEALED_ONLY.forEach(function (key) { optCard(key).hidden = state.mode !== 'sealed'; });
     captainTable($('#bonus-list'), 'bonus', 'Bonus tokens');
     captainTable($('#od-list'), 'overdraft', 'Tokens they can go over by');
@@ -832,6 +836,7 @@
     st.flyer_details = optOn('flyerdetails') ? 1 : 0;
     // Kept as chosen while live bidding is picked, so switching modes back and forth doesn't lose them (they do nothing in live).
     st.tie_pause = a.tie ? 1 : 0;
+    st.tie_wheel = a.tie && a.tiewheel ? 1 : 0;
     st.hide_passes = a.hidepass ? 1 : 0;
   }
 

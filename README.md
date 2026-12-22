@@ -39,6 +39,7 @@ Upload a CSV of players, add your captains, and run a live token auction: player
 - **Player list for captains** (optional): before the start, each captain's link lists every player (the same details as the player card in the auction, A to Z, so the random queue order stays hidden) and the captain stars the ones they want. Each captain can sort and filter the list by any column they can see, and their browser remembers how they left it. During the auction their Players drawer shows only their starred players and can be pinned open beside the bidding, and the stage marks a starred player when they come up. Contact columns such as Discord, e-mail or phone are hidden from captains by default, on the block and in the list, except for players they drafted. An organiser who wants one shown to everyone can choose it as the game ID column. Stars are stored per captain and never shown to anyone else. The organiser also gets a read-only flyer link (name, game ID, and the team and price once drafted) to share or print. Anyone viewing it can sort and filter it the same way captains can. With **Player details on the flyer** it shows the same details captains see: no contact columns, apart from the game ID column if the organiser picked one.
 - **Always show the player list** (optional, needs the player list): the pick list stays on the page during the auction for the organiser and every captain, under the player up for bidding. It shows every player and who has been drafted, and captains keep starring. On a computer, the player and the bid box stay at the top while the list scrolls. Each screen can hide the list with its own **List on page** switch.
 - **Own team first**: on a captain's link, their own team is always listed first.
+- **Your own page layout**: on a computer, the organiser and each captain can pick a layout for the auction page from a set of presets, then drag or tap blocks to swap them, or take a block off the page. Each browser remembers its own choice. On a phone the blocks stack in the chosen order.
 - **Settings file**: download the rules and options as a small JSON file and load it into the next auction's setup. Columns are matched by header text.
 
 ### Fair rules, checked on the server
@@ -61,6 +62,7 @@ Upload a CSV of players, add your captains, and run a live token auction: player
 | **Let captains spend everything** | No tokens are kept back for open slots, so a captain can bid everything on one player. |
 | **Minus buttons go down to 0** | The minus buttons on the bid box go down to 0 instead of stopping at the lowest bid allowed. |
 | **Pause on a tie** (sealed) | A tie for the top sealed bid pauses the auction. The organiser sees who tied and chooses Sell now (first bid wins), Skip, or Resume (bidding reopens with the clock reset). |
+| **Spin a wheel on a tie** (sealed, needs Pause on a tie) | The organiser gets a **Spin the wheel** button on a tie. Every tied captain, however many, goes on a wheel. The server picks one at random and they win at the tied bid. Every screen watches the same wheel spin and land. |
 | **Hide who passed** (sealed, on by default) | Captains only see that a captain has decided, never whether they passed. The organiser's log keeps every pass. |
 
 ### Unsold players and subs
@@ -83,6 +85,7 @@ Upload a CSV of players, add your captains, and run a live token auction: player
 
 > [!NOTE]
 > There is no build step and nothing to install. The app creates its own tables (all prefixed `ca_`) on first request.
+> On Apache with `mod_rewrite` (most shared hosts), pages open without `.php` (`/room` instead of `/room.php`). Without it, the links simply keep `.php`.
 
 ---
 
@@ -120,7 +123,7 @@ Any host with PHP and MySQL works.
 > [!IMPORTANT]
 > The deploy only runs when `DEPLOY_HOST` is set. It refuses to upload anywhere except `/<DEPLOY_HOST>/htdocs` on the FTP server, and only when `BASE_URL` points at the same domain. If your host uses a different folder layout, change `REMOTE_DIR` in `.github/workflows/deploy.yml`.
 
-`.github/workflows/deploy.yml` runs the tests and then uploads `htdocs/`. The production `config.php` is generated on the runner from your secrets and uploaded straight to the server. It is never committed.
+`.github/workflows/deploy.yml` runs the tests, compacts the JavaScript (comments and spacing removed, inner names shortened; the repo keeps the readable code) and then uploads `htdocs/`. The production `config.php` is generated on the runner from your secrets and uploaded straight to the server. It is never committed.
 
 ---
 

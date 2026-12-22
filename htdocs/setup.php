@@ -46,7 +46,7 @@ page_start('Set up', 'setup');
         </div>
         <p class="muted small mt-3">A CSV file with one player on each row and column titles like Name and Rank at the top. <a href="assets/sample-players.csv" id="sample-link" download>Download an example</a></p>
       </div>
-      <p class="muted small" id="privacy-tip">Leave out emails, real names, phone numbers and ages. Your list is saved until the auction is deleted. <a href="privacy.php" target="_blank" rel="noopener">Privacy</a></p>
+      <p class="muted small" id="privacy-tip">Leave out emails, real names, phone numbers and ages. Your list is saved until the auction is deleted. <a href="<?= e(page_url('privacy')) ?>" target="_blank" rel="noopener">Privacy</a></p>
       <div class="notice notice-bad small" id="sensitive-warn" hidden></div>
       <label class="dropzone" id="dropzone">
         <input type="file" id="csv-file" accept=".csv,text/csv,.tsv,text/tab-separated-values,text/plain" class="sr-only">
@@ -261,6 +261,19 @@ page_start('Set up', 'setup');
             </label>
             <div class="opt-body" hidden>
               <p class="opt-note">You see who tied and for how much. Captains only see that there's a tie. Then you choose: <b>Sell now</b> gives the player to whoever bid first, <b>Skip</b> sends them to the back of the queue, and <b>Resume</b> reopens bidding with the clock reset so the tied captains can change their bids. After a Resume the clock always runs out (nobody wins early), and if it's still a tie, it pauses again.</p>
+            </div>
+          </div>
+
+          <!-- Sealed bids: settle a tie with a wheel -->
+          <div class="opt-card" data-opt="tiewheel">
+            <label class="opt-top">
+              <svg class="glyph" viewBox="0 0 64 40" aria-hidden="true"><circle cx="32" cy="22" r="15"/><path d="M32 7v30M17 22h30M21.4 11.4l21.2 21.2M42.6 11.4L21.4 32.6"/><path class="hl" d="M27 2h10l-5 7z"/></svg>
+              <span class="opt-text"><b>Spin a wheel on a tie</b><span>When the auction pauses on a tie, you also get a Spin the wheel button. Every tied captain goes on the wheel, and whoever it lands on wins.</span></span>
+              <span class="switch"><input type="checkbox" data-opt-toggle="tiewheel" aria-label="Spin a wheel on a tie"><i></i></span>
+            </label>
+            <p class="opt-needs" id="tiewheel-needs">Turn on Pause on a tie first.</p>
+            <div class="opt-body" hidden>
+              <p class="opt-note">It works for any number of tied captains, 2 or 20. The site picks the winner at random, and they get the player for the tied bid. Everyone in the auction watches the wheel spin and land. Sell now, Skip and Resume still work as before, so you can still pick one of those instead.</p>
             </div>
           </div>
 

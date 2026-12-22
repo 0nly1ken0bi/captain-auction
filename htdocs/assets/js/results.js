@@ -20,7 +20,7 @@
     reveal: 'Sealed bid revealed', sold: 'Sold', unsold: 'No sale', skip: 'Skipped', pause: 'Paused',
     resume: 'Resumed', undo: 'Sale undone', free: 'Free pick', undrafted: 'Not drafted', round: 'New round', finish: 'Finished',
     reject: 'Bid rejected by organiser', overdraft: 'Overdraft used', setaside: 'Subs set aside',
-    decided: 'Made their choice', tie: 'Tie for the top bid (paused)'
+    decided: 'Made their choice', tie: 'Tie for the top bid (paused)', wheel: 'Tie settled by the wheel'
   };
 
   CA.api('history', { id: params.id, key: params.key }).then(function (data) {

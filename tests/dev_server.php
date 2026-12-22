@@ -29,6 +29,11 @@ if (str_starts_with($path, '/app/')) {
     echo 'Forbidden';
     return true;
 }
+// Clean page addresses like the live .htaccess: /room opens room.php.
+if (preg_match('#^/[A-Za-z0-9_-]+$#', $path) && is_file(__DIR__ . '/../htdocs' . $path . '.php')) {
+    $path .= '.php';
+}
+$_SERVER['CA_CLEAN'] = '1';
 $file = realpath(__DIR__ . '/../htdocs' . ($path === '/' ? '/index.php' : $path));
 $root = realpath(__DIR__ . '/../htdocs');
 if ($file === false || !str_starts_with($file, $root)) {
