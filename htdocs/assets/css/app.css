@@ -524,7 +524,7 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
      grow to fit it); the other blocks share what is left and scroll inside their own slot (contain: size keeps
      their content from stretching the rows). */
   .room.room-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(auto, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: var(--grid-rows, repeat(3, minmax(auto, 1fr)));
     height: var(--grid-h, calc(100vh - 160px)); align-items: stretch;
   }
   .room.room-grid > .panel { grid-row: var(--gr); grid-column: var(--gc); min-height: 0; align-self: stretch; }

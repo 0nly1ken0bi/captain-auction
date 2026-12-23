@@ -113,19 +113,29 @@
   // On a computer the grid fills the window under the header, and each block scrolls inside its own slot.
   // The player up for bids is never cut short: if the window is too short for it plus the other rows, the grid
   // grows past the window and the page scrolls.
+  // Each row also gets a floor: the rows the player up for bids spans share its full height between them, the
+  // others get MIN_ROW. Without it the rows split evenly, and a player up for bids spanning two rows was cut short
+  // (the bid box ran under the next block) as soon as the bid box came in.
   var MIN_ROW = 220;
+  var GAP = 16;
   function sizeGrid() {
     if (!room) return;
     var top = room.getBoundingClientRect().top + window.scrollY;
-    var h = Math.max(560, window.innerHeight - Math.min(top, 260) - 16);
+    var h = Math.max(560, window.innerHeight - Math.min(top, 260) - GAP);
+    var rows = [MIN_ROW, MIN_ROW, MIN_ROW];
     var focus = room.querySelector('[data-panel="stage"]');
     if (focus && current) {
       var need = 0, kids = focus.children;
-      for (var i = 0; i < kids.length; i++) if (!kids[i].hidden) need += kids[i].offsetHeight + (need ? 16 : 0);
+      for (var i = 0; i < kids.length; i++) if (!kids[i].hidden) need += kids[i].offsetHeight + (need ? GAP : 0);
       var s = current.preset.slots[current.place.indexOf('stage')];
-      if (s) h = Math.max(h, need + (3 - s[2]) * (MIN_ROW + 16));
+      if (s) {
+        var each = Math.max(MIN_ROW, Math.ceil((need - (s[2] - 1) * GAP) / s[2]));
+        for (var r = s[0] - 1; r < s[0] - 1 + s[2]; r++) rows[r] = each;
+      }
     }
+    h = Math.max(h, rows[0] + rows[1] + rows[2] + 2 * GAP);
     room.style.setProperty('--grid-h', Math.ceil(h) + 'px');
+    room.style.setProperty('--grid-rows', rows.map(function (px) { return 'minmax(' + px + 'px, 1fr)'; }).join(' '));
   }
 
   // ------------------------------------------------------------ the layout picker
