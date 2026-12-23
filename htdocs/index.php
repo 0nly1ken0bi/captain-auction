@@ -24,7 +24,7 @@ page_start('', 'home', $counts);
     <div>
       <p class="eyebrow">Player draft auction</p>
       <h1>Build your team.<br><em>Outbid the rest.</em></h1>
-      <p class="hero-lead">Upload your player list, hand each captain a private link and run a live token auction. Players come up in random order, captains bid from their own phones, and every sale is saved.</p>
+      <p class="hero-lead">Upload your player list, hand each captain a private link and run a live token auction. Players come up one at a time in random order, and captains bid from any device. When it's over, the final teams stay saved for you to look back on.</p>
       <div class="steps">
         <div class="step"><span class="step-no">1</span><div><b>Upload players</b><span>Any CSV, such as a Google Form export.</span></div></div>
         <div class="step"><span class="step-no">2</span><div><b>Add captains and rules</b><span>Tokens, team size, open or sealed bids.</span></div></div>
