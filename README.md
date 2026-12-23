@@ -59,6 +59,9 @@ Upload a CSV of players, add your captains, and run a live token auction: player
 | **Max bid per player** | A cap, as a % of each captain's own starting tokens. |
 | **Overdraft** | A captain may go over the cap using their own overdraft budget (set per captain by the organiser), a limited number of times, with a penalty the organiser writes (shown before the captain confirms the bid, on the team, in the results and in the downloads). |
 | **Leave unsold players unsold** | Players nobody bids on are listed as not drafted at the end, instead of being handed out free. |
+| **Keep going until I finish** | A round with no sales no longer ends the auction. Unsold players keep coming round until the organiser presses Finish. |
+| **Captains pick the leftovers** (needs the free hand-out) | Instead of handing out the players nobody bought, captains with open spots pick them one at a time, for free. The captain with the most tokens left picks first, then it goes round. The organiser can pick for the captain whose turn it is, and pressing Finish hands out whoever is left. |
+| **Higher minimum for some players** | A higher lowest bid for players with a given value in a column (for example a rank), matched as a whole word. It only counts while at least one captain with open spots can afford it; after that the normal minimum is used again. |
 | **Let captains spend everything** | No tokens are kept back for open slots, so a captain can bid everything on one player. |
 | **Minus buttons go down to 0** | The minus buttons on the bid box go down to 0 instead of stopping at the lowest bid allowed. |
 | **Pause on a tie** (sealed) | A tie for the top sealed bid pauses the auction. The organiser sees who tied and chooses Sell now (first bid wins), Skip, or Resume (bidding reopens with the clock reset). |
@@ -67,7 +70,7 @@ Upload a CSV of players, add your captains, and run a live token auction: player
 
 ### Unsold players and subs
 
-- **Unsold players** go to the back of the queue. When a round sells nobody, the leftovers are handed out free to the teams with open spots, or stay unsold if the organiser chose that.
+- **Unsold players** go to the back of the queue. When a round sells nobody, the leftovers are handed out free to the teams with open spots, picked by the captains, or stay unsold, whichever the organiser chose. Every screen shows a warning when the round that could end the auction starts. With **Keep going until I finish** on, the rounds go on until the organiser presses Finish.
 - **Substitutes**: pick a "willing to sub" column. Willing subs who don't sell in round 1 skip the extra rounds and fill empty slots first at the end. Not available for item sales or when unsold players stay unsold.
 
 ### After the auction

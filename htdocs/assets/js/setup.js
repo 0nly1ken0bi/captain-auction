@@ -556,7 +556,7 @@
   // Columns are saved by their header text, so a new CSV with the same headers picks the same ones.
   // Per-captain amounts (bonus, overdraft, rank) are not saved: the captains change from one auction to the next.
   var SETTINGS_FILE = { app: 'captain-auction', type: 'settings', version: 1 };
-  var FILE_SKIP = ['sub_column', 'captain_column'];
+  var FILE_SKIP = ['sub_column', 'captain_column', 'floor_column'];
 
   function labelAt(i) { return typeof i === 'number' && i >= 0 && i < state.labels.length ? state.labels[i] : null; }
   function indexOfLabel(label) {
@@ -574,6 +574,7 @@
       if (FILE_SKIP.indexOf(key) < 0 && typeof st[key] === 'number') out[key] = st[key];
     });
     out.overdraft_penalty = st.overdraft_penalty || '';
+    out.floor_value = st.floor_value || '';
     out.words = st.words || {};
     var file = {
       app: SETTINGS_FILE.app, type: SETTINGS_FILE.type, version: SETTINGS_FILE.version,
@@ -584,7 +585,8 @@
         id: labelAt(state.idIndex),
         visible: state.visible.map(labelAt).filter(Boolean),
         sub: labelAt(st.sub_column),
-        captain: labelAt(st.captain_column)
+        captain: labelAt(st.captain_column),
+        floor: labelAt(st.floor_column)
       }
     };
     CA.download(CA.slug(state.title || 'auction') + '-settings.json', JSON.stringify(file, null, 2), 'application/json');
@@ -618,10 +620,11 @@
     Object.keys(st).forEach(function (key) {
       if (FILE_SKIP.indexOf(key) < 0 && typeof st[key] === 'number' && typeof given[key] === 'number' && isFinite(given[key])) st[key] = Math.round(given[key]);
     });
-    ['tie_pause', 'tie_wheel', 'hide_passes','step_zero', 'pool_always', 'flyer_details'].forEach(function (key) {
+    ['tie_pause', 'tie_wheel', 'hide_passes', 'step_zero', 'pool_always', 'flyer_details', 'end_on_dry_round', 'pick_leftovers'].forEach(function (key) {
       if (typeof given[key] === 'number') st[key] = given[key] ? 1 : 0;
     });
     if (typeof given.overdraft_penalty === 'string') st.overdraft_penalty = given.overdraft_penalty.slice(0, 200);
+    st.floor_value = typeof given.floor_value === 'string' ? given.floor_value.slice(0, 80) : '';
     if (given.words && typeof given.words === 'object') {
       var words = {};
       Object.keys(CA.WORDS[0]).forEach(function (key) { if (typeof given.words[key] === 'string') words[key] = given.words[key].slice(0, 24); });
@@ -644,6 +647,8 @@
     if (cols.sub && st.sub_column < 0) missing.push(cols.sub);
     st.captain_column = cols.captain ? indexOfLabel(cols.captain) : -1;
     if (cols.captain && st.captain_column < 0) missing.push(cols.captain);
+    st.floor_column = cols.floor ? indexOfLabel(cols.floor) : -1;
+    if (cols.floor && st.floor_column < 0) missing.push(cols.floor);
     if (st.captain_info && st.captain_column >= 0) fillCaptainInfo(true);
 
     // Work the option switches out again from the loaded settings, then redraw everything that shows them.
@@ -657,7 +662,7 @@
 
   // ---- Advanced options: each is its own card with an on/off switch.
 
-  var OPTIONS = ['cap', 'overdraft', 'bonus', 'subs', 'keep', 'spend', 'stepzero', 'tie', 'tiewheel', 'hidepass', 'pool', 'poolalways', 'flyerdetails', 'capinfo', 'words', 'reject'];
+  var OPTIONS = ['cap', 'overdraft', 'bonus', 'subs', 'keep', 'keepgoing', 'leftoverpick', 'floor', 'spend', 'stepzero', 'tie', 'tiewheel', 'hidepass', 'pool', 'poolalways', 'flyerdetails', 'capinfo', 'words', 'reject'];
   var SEALED_ONLY = ['tie', 'tiewheel', 'hidepass'];
   var adv = null;          // which options are switched on
   var rulesReady = false;  // the rules form has been filled at least once
@@ -672,6 +677,9 @@
       bonus: state.captains.some(function (c) { return c.bonus > 0; }),
       subs: typeof st.sub_column === 'number' && st.sub_column >= 0,
       keep: st.free_fill === 0,
+      keepgoing: st.end_on_dry_round === 0,
+      leftoverpick: !!st.pick_leftovers,
+      floor: typeof st.floor_column === 'number' && st.floor_column >= 0,
       spend: st.hold_back === 0,
       pool: !!st.player_list,
       capinfo: !!st.captain_info,
@@ -691,9 +699,10 @@
 
   // Overdraft needs a max bid to go over. Substitutes fill empty spots at the end, so they need the free hand-out.
   // The always-open list and flyer details need the list shared. Tie pause and hidden passes only mean something with sealed bids.
-  // The tie wheel is a button on the tie pause, so it needs the tie pause.
+  // The tie wheel is a button on the tie pause, so it needs the tie pause. Picking leftovers replaces the free hand-out, so it needs it too.
   function optLocked(key) {
     return (key === 'overdraft' && !getAdv().cap) || (key === 'tiewheel' && !getAdv().tie) || (key === 'subs' && (getAdv().keep || isItems())) || (key === 'capinfo' && isItems()) ||
+      (key === 'leftoverpick' && getAdv().keep) ||
       ((key === 'poolalways' || key === 'flyerdetails') && !getAdv().pool) || (SEALED_ONLY.indexOf(key) >= 0 && state.mode !== 'sealed');
   }
   function optOn(key) { return getAdv()[key] && !optLocked(key); }
@@ -719,6 +728,8 @@
         var times = $('[data-setting="overdraft_max"]');
         if (key === 'cap' && !(parseInt(pct.value, 10) >= 1)) pct.value = 25;
         if (key === 'overdraft' && !(parseInt(times.value, 10) >= 1)) times.value = 1;
+        var floorBid = $('[data-setting="floor_bid"]');
+        if (key === 'floor' && !(parseInt(floorBid.value, 10) > (state.settings.min_bid || 1))) floorBid.value = (state.settings.min_bid || 1) * 2;
       }
       renderOptions();
       readSettings();
@@ -745,6 +756,7 @@
     });
     $('#od-needs').hidden = a.cap;
     $('#sub-needs').hidden = !a.keep;
+    $('#leftoverpick-needs').hidden = !a.keep;
     $('#poolalways-needs').hidden = a.pool;
     $('#flyerdetails-needs').hidden = a.pool;
     $('#tiewheel-needs').hidden = a.tie;
@@ -802,6 +814,8 @@
 
   $('#overdraft-penalty').addEventListener('input', function () { readSettings(); rulesNote(); });
   $('#sub-col').addEventListener('change', function () { readSettings(); rulesNote(); });
+  $('#floor-col').addEventListener('change', function () { readSettings(); rulesNote(); });
+  $('#floor-value').addEventListener('input', function () { readSettings(); rulesNote(); });
 
   /** An input whose option card is switched off (or whose mode isn't picked) doesn't count. */
   function inactive(input) {
@@ -830,6 +844,13 @@
     st.player_list = a.pool ? 1 : 0;
     st.captain_info = optOn('capinfo') ? 1 : 0;
     st.free_fill = a.keep ? 0 : 1;
+    st.end_on_dry_round = a.keepgoing ? 0 : 1;
+    st.pick_leftovers = optOn('leftoverpick') ? 1 : 0;
+    var floorOn = optOn('floor');
+    var floorCol = $('#floor-col').value;
+    st.floor_column = floorOn && floorCol !== '' ? Number(floorCol) : -1;
+    st.floor_value = floorOn ? $('#floor-value').value.trim() : '';
+    if (!floorOn) st.floor_bid = 0;
     st.hold_back = a.spend ? 0 : 1;
     st.step_zero = a.stepzero ? 1 : 0;
     st.pool_always = optOn('poolalways') ? 1 : 0;
@@ -844,6 +865,17 @@
   function guessSubColumn() {
     for (var i = 0; i < state.labels.length; i++) if (i !== state.nameIndex && /\bsub(stitute)?s?\b|reserve|backup|bench/i.test(state.labels[i])) return i;
     return -1;
+  }
+
+  /** The column most likely to hold a rank (what a higher minimum is usually set by), or the first detail column. */
+  function guessFloorColumn() {
+    var first = -1;
+    for (var i = 0; i < state.labels.length; i++) {
+      if (i === state.nameIndex) continue;
+      if (first < 0) first = i;
+      if (/\brank|tier|level|division|league/i.test(state.labels[i])) return i;
+    }
+    return first;
   }
 
   function isYes(value) { return /^\s*(y|true\b|1\b|✓|✔)/i.test(value || ''); }
@@ -866,6 +898,15 @@
       select.appendChild(el('option', { value: i, selected: i === sub }, label));
     });
     $('#overdraft-penalty').value = state.settings.overdraft_penalty || '';
+    var floorCol = state.settings.floor_column;
+    if (typeof floorCol !== 'number' || floorCol >= state.labels.length || floorCol === state.nameIndex) floorCol = -1;
+    if (floorCol < 0) floorCol = guessFloorColumn();
+    var floorSelect = CA.clear($('#floor-col'));
+    state.labels.forEach(function (label, i) {
+      if (i !== state.nameIndex) floorSelect.appendChild(el('option', { value: i, selected: i === floorCol }, label));
+    });
+    $('#floor-value').value = state.settings.floor_value || '';
+    if (!(state.settings.floor_bid > (state.settings.min_bid || 1))) $('[data-setting="floor_bid"]').value = (state.settings.min_bid || 1) * 2;
     var infoCol = state.settings.captain_column;
     if (typeof infoCol !== 'number' || infoCol >= state.labels.length || infoCol === state.nameIndex) state.settings.captain_column = -1;
     getAdv();
@@ -936,6 +977,17 @@
       : '';
     var blank = state.captains.filter(function (c) { return c.name && !c.info; }).map(function (c) { return c.name; });
     $('#capinfo-note').textContent = blank.length ? 'Nothing to show yet for ' + blank.join(', ') + '. You can type it in.' : '';
+    var floorText = '';
+    if (st.floor_column >= 0) {
+      if (!st.floor_value) floorText = 'Type the value to look for, for example a rank.';
+      else if (!(st.floor_bid > (st.min_bid || 1))) floorText = 'The lowest bid here must be higher than the normal minimum bid (' + CA.num(st.min_bid || 1) + ').';
+      else {
+        var word = new RegExp('(^|[^\\p{L}\\p{N}])' + st.floor_value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^\\p{L}\\p{N}])', 'iu');
+        var hits = poolRows().filter(function (r) { return word.test(r[st.floor_column] || ''); }).length;
+        floorText = hits + ' of ' + poolRows().length + T(' players match.');
+      }
+    }
+    $('#floor-note').textContent = floorText;
     advancedBadge();
   }
 

@@ -38,6 +38,10 @@ const CA_SETTING_LIMITS = [
     'step_zero'            => [0, 1],
     'pool_always'          => [0, 1],
     'flyer_details'        => [0, 1],
+    'end_on_dry_round'     => [0, 1],
+    'pick_leftovers'       => [0, 1],
+    'floor_column'         => [-1, 29],
+    'floor_bid'            => [0, 1000000],
 ];
 
 const CA_DEFAULT_SETTINGS = [
@@ -83,7 +87,18 @@ const CA_DEFAULT_SETTINGS = [
     // With the player list shared: the public flyer shows the same details captains see (no contact columns,
     // apart from the game ID column, which is always shown). 0 = the flyer shows only each player's name and game ID.
     'flyer_details'        => 0,
+    // A round of unsold players with no sales ends the auction. 0 = the rounds keep going until the organiser presses Finish.
+    'end_on_dry_round'     => 1,
+    // With the free hand-out on: at the end, captains with open slots pick the leftover players themselves, one at a time,
+    // most tokens left first, instead of the site handing them out. 0 = handed out automatically.
+    'pick_leftovers'       => 0,
+    // A higher minimum bid for some players: those whose floor_column holds floor_value (e.g. rank "Quark") start at
+    // floor_bid, while at least one captain with an open slot can still bid that much. -1 = off.
+    'floor_column'         => -1,
+    'floor_bid'            => 0,
 ];
+
+const CA_FLOOR_VALUE_LENGTH = 80;
 
 /** How long every screen shows the tie wheel spinning and landing, before the usual pause between players starts. */
 const CA_WHEEL_MS = 10000;
@@ -151,6 +166,8 @@ function clean_settings(array $input): array
     }
     // What happens to a captain who uses an overdraft, written by the organiser (e.g. "loses a map vote").
     $settings['overdraft_penalty'] = text_limit((string) ($input['overdraft_penalty'] ?? ''), CA_PENALTY_LENGTH);
+    // The value in floor_column that gets the higher minimum bid (e.g. "Quark").
+    $settings['floor_value'] = text_limit((string) ($input['floor_value'] ?? ''), CA_FLOOR_VALUE_LENGTH);
     $settings['words'] = clean_words(is_array($input['words'] ?? null) ? $input['words'] : []);
     return $settings;
 }
@@ -410,6 +427,18 @@ function save_setup(string $auctionId, array $input): array
         if ($settings['captain_column'] >= count($labels) || $settings['captain_column'] === $nameIndex) {
             $settings['captain_column'] = -1;
         }
+        // The higher minimum needs a column, a value to look for, and an amount above the normal minimum bid.
+        if ($settings['floor_column'] >= count($labels) || $settings['floor_value'] === '' || $settings['floor_bid'] <= $settings['min_bid']) {
+            $settings['floor_column'] = -1;
+        }
+        if ($settings['floor_column'] < 0) {
+            $settings['floor_value'] = '';
+            $settings['floor_bid'] = 0;
+        }
+        // Captains pick from the leftovers that would otherwise be handed out, so it needs the free hand-out.
+        if (!$settings['free_fill']) {
+            $settings['pick_leftovers'] = 0;
+        }
 
         // Players
         $rawPlayers = is_array($input['players'] ?? null) ? $input['players'] : [];
@@ -625,17 +654,52 @@ function overdraft_available(array $captain, array $settings): bool
         && (int) ($captain['overdraft_left'] ?? 0) > 0;
 }
 
-/** Captains who can still bid: a free roster slot and enough tokens for the minimum bid after the reserve. */
-function eligible_captain_ids(string $auctionId, array $settings): array
+/**
+ * Captains who can still bid: a free roster slot and enough tokens for the minimum bid after the reserve.
+ * $min = the lowest bid on the player up now, when it is higher than the usual minimum.
+ */
+function eligible_captain_ids(string $auctionId, array $settings, ?int $min = null): array
 {
     $ids = [];
     foreach (captains_with_rosters($auctionId) as $captain) {
         $roster = (int) $captain['roster'];
-        if ($roster < $settings['team_size'] && max_bid_for((int) $captain['tokens'], $roster, $settings) >= $settings['min_bid']) {
+        if ($roster < $settings['team_size'] && max_bid_for((int) $captain['tokens'], $roster, $settings) >= ($min ?? $settings['min_bid'])) {
             $ids[] = (int) $captain['id'];
         }
     }
     return $ids;
+}
+
+/** True when this player falls under the organiser's higher minimum: floor_value found as a whole word in floor_column. */
+function floor_applies_to(array $cells, array $settings): bool
+{
+    if ($settings['floor_column'] < 0 || $settings['floor_value'] === '' || $settings['floor_bid'] <= $settings['min_bid']) {
+        return false;
+    }
+    $cell = (string) ($cells[$settings['floor_column']] ?? '');
+    return (bool) preg_match('/(?<![\p{L}\p{N}])' . preg_quote($settings['floor_value'], '/') . '(?![\p{L}\p{N}])/iu', $cell);
+}
+
+/**
+ * The lowest first bid on this player. Normally the minimum bid. A player under the higher minimum starts at floor_bid
+ * while at least one captain with an open slot can bid that much without an overdraft; once nobody can, the usual
+ * minimum applies again so the player can still be bought.
+ */
+function lot_min_bid(string $auctionId, int $playerId, array $settings): int
+{
+    if ($settings['floor_column'] < 0) {
+        return $settings['min_bid'];
+    }
+    $cells = json_decode((string) db_value('SELECT data_json FROM ca_players WHERE id = ?', [$playerId]), true) ?: [];
+    if (!floor_applies_to($cells, $settings)) {
+        return $settings['min_bid'];
+    }
+    foreach (captains_with_rosters($auctionId) as $captain) {
+        if ((int) $captain['roster'] < $settings['team_size'] && bid_limits($captain, $settings)['max'] >= $settings['floor_bid']) {
+            return $settings['floor_bid'];
+        }
+    }
+    return $settings['min_bid'];
 }
 
 function open_slot_count(string $auctionId, array $settings): int
@@ -834,7 +898,8 @@ function open_next_lot(array $auction): void
         $unsoldIds = array_map('intval', array_column(db_all("SELECT id FROM ca_players WHERE auction_id = ? AND status = 'unsold'", [$auctionId]), 'id'));
         // Unsold players come round again while each round still sells someone. A round with no sales
         // is the final pass: whoever is left is handed out free, or stays unsold if the organiser chose that.
-        if (!$unsoldIds || (int) $auction['round_sales'] === 0) {
+        // With end_on_dry_round off the rounds keep going until the organiser presses Finish.
+        if (!$unsoldIds || ((int) $auction['round_sales'] === 0 && $settings['end_on_dry_round'])) {
             finish_auction($auction);
             return;
         }
@@ -861,8 +926,12 @@ function open_next_lot(array $auction): void
     bump_version($auctionId);
 }
 
-/** Ends the auction: leftover players are handed out free to teams with open slots, fewest players first (unless they stay unsold). */
-function finish_auction(array $auction): void
+/**
+ * Ends the bidding. With pick_leftovers on (and leftovers and open slots to fill) the auction moves to 'picking',
+ * where captains pick the leftovers themselves. Otherwise, or with $handOut (the organiser pressed Finish while
+ * captains were picking), the leftovers are handed out at once.
+ */
+function finish_auction(array $auction, bool $handOut = false): void
 {
     $auctionId = $auction['id'];
     $settings = auction_settings($auction);
@@ -871,9 +940,28 @@ function finish_auction(array $auction): void
         db_exec("UPDATE ca_lots SET status = 'skipped', closed_at = ? WHERE id = ?", [now_ms(), (int) $lot['id']]);
     }
 
+    if (!$handOut && $settings['free_fill'] && $settings['pick_leftovers'] && $auction['status'] !== 'picking') {
+        db_exec("UPDATE ca_players SET status = 'leftover', queue_pos = NULL WHERE auction_id = ? AND status IN ('setaside','queued','unsold','onblock')", [$auctionId]);
+        $left = (int) db_value("SELECT COUNT(*) FROM ca_players WHERE auction_id = ? AND status = 'leftover'", [$auctionId]);
+        if ($left > 0 && open_slot_count($auctionId, $settings) > 0) {
+            db_exec("UPDATE ca_auctions SET status = 'picking', next_lot_at = NULL, paused_remaining_ms = NULL WHERE id = ?", [$auctionId]);
+            log_event($auction, 'picking', ['note' => say($settings, ($left === 1 ? '%d player' : '%d players') . ' left: captains with open spots pick them, most tokens left first', $left)]);
+            bump_version($auctionId);
+            return;
+        }
+    }
+    hand_out_and_close($auction);
+}
+
+/** Leftover players are handed out free to teams with open slots, fewest players first (unless they stay unsold), and the auction ends. */
+function hand_out_and_close(array $auction): void
+{
+    $auctionId = $auction['id'];
+    $settings = auction_settings($auction);
+
     // Players set aside as willing subs fill empty slots first, then everyone else left over.
-    $subs = array_map('intval', array_column(db_all("SELECT id FROM ca_players WHERE auction_id = ? AND status = 'setaside'", [$auctionId]), 'id'));
-    $rest = array_map('intval', array_column(db_all("SELECT id FROM ca_players WHERE auction_id = ? AND status IN ('queued','unsold','onblock')", [$auctionId]), 'id'));
+    $subs = array_map('intval', array_column(db_all("SELECT id FROM ca_players WHERE auction_id = ? AND (status = 'setaside' OR (status = 'leftover' AND sub_ok = 1))", [$auctionId]), 'id'));
+    $rest = array_map('intval', array_column(db_all("SELECT id FROM ca_players WHERE auction_id = ? AND (status IN ('queued','unsold','onblock') OR (status = 'leftover' AND sub_ok = 0))", [$auctionId]), 'id'));
     shuffle_secure($subs);
     shuffle_secure($rest);
     $leftover = array_merge($subs, $rest);
@@ -896,6 +984,58 @@ function finish_auction(array $auction): void
     db_exec("UPDATE ca_auctions SET status = 'finished', finished_at = ?, next_lot_at = NULL, paused_remaining_ms = NULL WHERE id = ?", [now_ms(), $auctionId]);
     log_event($auction, 'finish');
     bump_version($auctionId);
+}
+
+/**
+ * Captains with an open slot in picking order: whoever has picked the fewest leftovers so far, then the most tokens
+ * left, then the order the captains were added. The first one picks next, so picks go round one at a time.
+ */
+function picking_order(string $auctionId, array $settings): array
+{
+    $picks = [];
+    foreach (db_all("SELECT captain_id, COUNT(*) AS n FROM ca_events WHERE auction_id = ? AND type = 'pick' GROUP BY captain_id", [$auctionId]) as $row) {
+        $picks[(int) $row['captain_id']] = (int) $row['n'];
+    }
+    $open = [];
+    foreach (captains_with_rosters($auctionId) as $position => $captain) {
+        if ((int) $captain['roster'] < $settings['team_size']) {
+            $open[] = ['id' => (int) $captain['id'], 'key' => [$picks[(int) $captain['id']] ?? 0, -(int) $captain['tokens'], $position]];
+        }
+    }
+    usort($open, fn ($a, $b) => $a['key'] <=> $b['key']);
+    return array_column($open, 'id');
+}
+
+/** One leftover pick: the captain whose turn it is, or the organiser on their behalf. The auction ends once nobody is left to pick or no slot is open. */
+function pick_leftover(string $auctionId, array $access, int $playerId): void
+{
+    db_transaction(function () use ($auctionId, $access, $playerId) {
+        $auction = lock_auction($auctionId);
+        $settings = auction_settings($auction);
+        if ($auction['status'] !== 'picking') {
+            throw new AuctionError(say($settings, 'Nobody is picking players right now.'));
+        }
+        $order = picking_order($auctionId, $settings);
+        if (!$order) {
+            hand_out_and_close($auction);
+            return;
+        }
+        $picker = $order[0];
+        if ($access['role'] !== 'organiser' && (int) $access['captain_id'] !== $picker) {
+            throw new AuctionError('It is not your turn to pick.');
+        }
+        if (!db_value("SELECT 1 FROM ca_players WHERE id = ? AND auction_id = ? AND status = 'leftover'", [$playerId, $auctionId])) {
+            throw new AuctionError(say($settings, 'That player has already been picked.'));
+        }
+        assign_player($auction, $playerId, $picker, 0, 'free');
+        log_event($auction, 'pick', ['player_id' => $playerId, 'captain_id' => $picker, 'amount' => 0, 'note' => $access['role'] === 'organiser' ? 'Picked by the organiser' : null]);
+        $left = (int) db_value("SELECT COUNT(*) FROM ca_players WHERE auction_id = ? AND status = 'leftover'", [$auctionId]);
+        if ($left === 0 || open_slot_count($auctionId, $settings) === 0) {
+            hand_out_and_close($auction);
+            return;
+        }
+        bump_version($auctionId);
+    });
 }
 
 /**
@@ -969,7 +1109,7 @@ function place_live_bid(string $auctionId, int $captainId, int $lotId, int $amou
         if ($lot['top_captain_id'] !== null && (int) $lot['top_captain_id'] === $captainId) {
             throw new AuctionError('You already hold the top bid.');
         }
-        $required = $lot['top_bid'] === null ? $settings['min_bid'] : (int) $lot['top_bid'] + $settings['increment'];
+        $required = $lot['top_bid'] === null ? lot_min_bid($auctionId, (int) $lot['player_id'], $settings) : (int) $lot['top_bid'] + $settings['increment'];
         if ($amount < $required) {
             throw new AuctionError('The lowest bid you can make now is ' . $required . '.');
         }
@@ -995,9 +1135,12 @@ function place_sealed_bid(string $auctionId, int $captainId, int $lotId, ?int $a
         }
         $settings = auction_settings($auction);
         $captain = captain_for_bid($captainId, $settings);
+        $lotMin = lot_min_bid($auctionId, (int) $lot['player_id'], $settings);
         if ($amount !== null) {
-            if ($amount < $settings['min_bid']) {
-                throw new AuctionError('The minimum bid is ' . $settings['min_bid'] . '.');
+            if ($amount < $lotMin) {
+                throw new AuctionError($lotMin > $settings['min_bid']
+                    ? say($settings, 'The minimum bid for this player is %d.', $lotMin)
+                    : 'The minimum bid is ' . $lotMin . '.');
             }
             assert_within_max_bid($amount, $captain, $settings);
         }
@@ -1018,8 +1161,9 @@ function place_sealed_bid(string $auctionId, int $captainId, int $lotId, ?int $a
 
         // Everyone who can bid has decided: reveal now instead of waiting out the clock.
         // After a tie pause everyone has already decided, so the clock runs out to give every tied captain the same chance to change.
-        $eligible = eligible_captain_ids($auctionId, $settings);
-        $decided = array_map('intval', array_column(db_all('SELECT DISTINCT captain_id FROM ca_bids WHERE lot_id = ?', [(int) $lot['id']]), 'captain_id'));
+        // Captains who can't reach this player's minimum bid don't hold up the reveal.
+        $eligible = eligible_captain_ids($auctionId, $settings, $lotMin);
+        $decided =array_map('intval', array_column(db_all('SELECT DISTINCT captain_id FROM ca_bids WHERE lot_id = ?', [(int) $lot['id']]), 'captain_id'));
         if (!array_diff($eligible, $decided) && !lot_was_tied($auction, (int) $lot['id'])) {
             resolve_lot($auction, $lot);
             return;
@@ -1033,6 +1177,11 @@ function organiser_control(string $auctionId, string $operation): void
 {
     db_transaction(function () use ($auctionId, $operation) {
         $auction = lock_auction($auctionId);
+        // While captains pick the leftovers, Finish hands out whoever is still left.
+        if ($auction['status'] === 'picking' && $operation === 'finish') {
+            finish_auction($auction, true);
+            return;
+        }
         if (!in_array($auction['status'], ['live', 'paused'], true)) {
             throw new AuctionError('The auction is not running.');
         }
@@ -1310,7 +1459,7 @@ function auction_state(string $auctionId, array $access, int $sinceVersion = 0):
         $counts['total'] += $n;
         if (in_array($row['status'], ['queued', 'onblock'], true)) {
             $counts['queued'] += $n;
-        } elseif ($row['status'] === 'unsold') {
+        } elseif ($row['status'] === 'unsold' || $row['status'] === 'leftover') {
             $counts['unsold'] += $n;
         } elseif (in_array($row['status'], ['sold', 'free'], true)) {
             $counts['drafted'] += $n;
@@ -1337,6 +1486,8 @@ function auction_state(string $auctionId, array $access, int $sinceVersion = 0):
             'ends_at'     => (int) $lot['ends_at'],
             'top_bid'     => $lot['top_bid'] === null ? null : (int) $lot['top_bid'],
             'top_captain' => $lot['top_captain_id'] === null ? null : (int) $lot['top_captain_id'],
+            // The lowest first bid: the usual minimum, or the higher minimum for this player while it applies.
+            'min_bid'     => $isOpen ? lot_min_bid($auctionId, (int) $lot['player_id'], $settings) : $settings['min_bid'],
             'player'      => $player ? [
                 'id'     => (int) $player['id'],
                 'name'   => $player['name'],
@@ -1410,6 +1561,10 @@ function auction_state(string $auctionId, array $access, int $sinceVersion = 0):
             'status'              => $auction['status'],
             'mode'                => $auction['mode'],
             'round'               => (int) $auction['round_no'],
+            'round_sales'         => (int) $auction['round_sales'],
+            // A later round with no sales yet: if it ends that way, so does the auction. Every screen gets a warning.
+            'final_round'         => in_array($auction['status'], ['live', 'paused'], true) && $settings['end_on_dry_round']
+                && (int) $auction['round_no'] >= 2 && (int) $auction['round_sales'] === 0,
             'lot_count'           => (int) $auction['lot_count'],
             'next_lot_at'         => $auction['next_lot_at'] === null ? null : (int) $auction['next_lot_at'],
             'paused_remaining_ms' => $auction['paused_remaining_ms'] === null ? null : (int) $auction['paused_remaining_ms'],
@@ -1422,8 +1577,22 @@ function auction_state(string $auctionId, array $access, int $sinceVersion = 0):
         'captains' => $captains,
         'counts'   => $counts,
         'lot'      => $lotState,
+        'picking'  => $auction['status'] === 'picking' ? picking_state($auctionId, $settings, $columns, $isOrganiser) : null,
         'feed'     => $feed,
     ];
+}
+
+/** Captains picking the leftovers: whose turn it is, the order after them, and the players left (A to Z, so nothing gives away the old queue). */
+function picking_state(string $auctionId, array $settings, array $columns, bool $isOrganiser): array
+{
+    $players = array_map(fn ($player) => [
+        'id'     => (int) $player['id'],
+        'name'   => $player['name'],
+        'sub'    => (bool) $player['sub_ok'],
+        'fields' => lot_fields($columns, json_decode($player['data_json'], true) ?: [], $isOrganiser),
+    ], db_all("SELECT id, name, sub_ok, data_json FROM ca_players WHERE auction_id = ? AND status = 'leftover' ORDER BY name, id", [$auctionId]));
+    $order = picking_order($auctionId, $settings);
+    return ['turn' => $order[0] ?? null, 'order' => $order, 'players' => $players];
 }
 
 // ---------------------------------------------------------------- player list (opt-in)

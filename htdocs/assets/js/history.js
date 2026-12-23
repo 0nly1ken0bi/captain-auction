@@ -7,6 +7,7 @@
     setup: ['Setting up', 'pill'],
     live: ['Live', 'pill pill-live'],
     paused: ['Paused', 'pill pill-warn'],
+    picking: ['Picking leftovers', 'pill pill-warn'],
     finished: ['Finished', 'pill pill-good']
   };
 

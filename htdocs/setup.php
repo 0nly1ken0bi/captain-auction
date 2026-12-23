@@ -224,7 +224,50 @@ page_start('Set up', 'setup');
               <span class="switch"><input type="checkbox" data-opt-toggle="keep" aria-label="Leave unsold players unsold"><i></i></span>
             </label>
             <div class="opt-body" hidden>
-              <p class="opt-note">Players nobody bids on still come up again in later rounds. The auction ends when a round goes by with no sales. Players still left then are listed as not drafted in the results.</p>
+              <p class="opt-note">Players nobody bids on still come up again in later rounds. The auction ends when a round goes by with no sales (unless Keep going until I finish is on). Players still left then are listed as not drafted in the results.</p>
+            </div>
+          </div>
+
+          <!-- Keep going after a round with no sales -->
+          <div class="opt-card" data-opt="keepgoing">
+            <label class="opt-top">
+              <svg class="glyph" viewBox="0 0 64 40" aria-hidden="true"><path d="M8 20a12 12 0 1 1 4 9"/><path d="M4 28l8 1 1-8"/><path class="hl" d="M40 12v16M48 12l10 8-10 8z"/></svg>
+              <span class="opt-text"><b>Keep going until I finish</b><span>Normally the auction ends by itself when a whole round goes by with no sales. Turn this on to keep it going until you press Finish.</span></span>
+              <span class="switch"><input type="checkbox" data-opt-toggle="keepgoing" aria-label="Keep going until I finish"><i></i></span>
+            </label>
+            <div class="opt-body" hidden>
+              <p class="opt-note">Unsold players keep coming up round after round. When you're ready, press Finish. Without this option, everyone sees a warning when the round that could end the auction starts.</p>
+            </div>
+          </div>
+
+          <!-- Captains pick the leftovers -->
+          <div class="opt-card" data-opt="leftoverpick">
+            <label class="opt-top">
+              <svg class="glyph" viewBox="0 0 64 40" aria-hidden="true"><rect x="4" y="8" width="14" height="11" rx="2"/><rect x="4" y="23" width="14" height="11" rx="2"/><rect class="hl" x="24" y="8" width="14" height="11" rx="2"/><path class="hl" d="M40 13h8M44 9l4 4-4 4"/><circle cx="56" cy="13" r="4"/><path d="M50 30c0-4 3-7 6-7s6 3 6 7"/></svg>
+              <span class="opt-text"><b>Captains pick the leftovers</b><span>Normally players nobody bought are handed out at the end. Turn this on to let captains with room left pick them instead, one at a time.</span></span>
+              <span class="switch"><input type="checkbox" data-opt-toggle="leftoverpick" aria-label="Captains pick the leftovers"><i></i></span>
+            </label>
+            <p class="opt-needs" id="leftoverpick-needs" hidden>Turn off Leave unsold players unsold first.</p>
+            <div class="opt-body" hidden>
+              <p class="opt-note">The captain with the most tokens left picks first, then the next, and so on, round and round until every team is full or nobody is left. Picks are free. You can pick for a captain, and pressing Finish hands out whoever is left the normal way.</p>
+            </div>
+          </div>
+
+          <!-- Higher minimum bid for some players -->
+          <div class="opt-card" data-opt="floor">
+            <label class="opt-top">
+              <svg class="glyph" viewBox="0 0 64 40" aria-hidden="true"><rect x="6" y="24" width="11" height="12" rx="2"/><rect x="22" y="24" width="11" height="12" rx="2"/><rect class="hl" x="38" y="10" width="11" height="26" rx="2"/><path class="hl dash" d="M34 10h28"/></svg>
+              <span class="opt-text"><b>Higher minimum for some players</b><span>Set a higher lowest bid for players with a certain value in a column, for example a rank.</span></span>
+              <span class="switch"><input type="checkbox" data-opt-toggle="floor" aria-label="Higher minimum for some players"><i></i></span>
+            </label>
+            <div class="opt-body" hidden>
+              <div class="adv-row">
+                <label class="field"><span>Column</span><select class="select" id="floor-col"></select></label>
+                <label class="field"><span>Value</span><input class="input" type="text" id="floor-value" maxlength="80" placeholder="e.g. Quark"></label>
+                <label class="field"><span>Lowest bid</span><input class="input" type="number" inputmode="numeric" data-setting="floor_bid" min="1"></label>
+              </div>
+              <p class="opt-note">It only counts while at least one captain with room left can still afford it. Once nobody can, the normal minimum bid is used again.</p>
+              <p class="opt-note" id="floor-note"></p>
             </div>
           </div>
 

@@ -280,6 +280,7 @@
     var status = S.auction.status;
     if (status === 'live') meta.appendChild(el('span.pill.pill-live', 'Live'));
     if (status === 'paused') meta.appendChild(el('span.pill.pill-warn', 'Paused'));
+    if (status === 'picking') meta.appendChild(el('span.pill.pill-warn', T('Picking leftover players')));
     if (status === 'finished') meta.appendChild(el('span.pill.pill-good', 'Finished'));
     if (status === 'setup') meta.appendChild(el('span.pill', 'Not started'));
     meta.appendChild(el('span.pill', S.auction.mode === 'sealed' ? 'Sealed bids' : 'Live bidding'));
@@ -629,10 +630,14 @@
 
   function renderOrgBar() {
     var bar = $('#org-bar');
-    var running = S.auction.status === 'live' || S.auction.status === 'paused';
+    var picking = S.auction.status === 'picking';
+    var running = S.auction.status === 'live' || S.auction.status === 'paused' || picking;
     bar.hidden = !isOrganiser() || !running;
     if (!isOrganiser()) $('#links-card').hidden = true;
     if (bar.hidden) return;
+    // While captains pick the leftovers, only Finish is left (it hands out whoever nobody picked).
+    $$('[data-op]', bar).forEach(function (b) { if (b.getAttribute('data-op') !== 'finish') b.hidden = picking; });
+    if (picking) return;
     var lotOpen = S.lot && S.lot.status === 'open';
     var paused = S.auction.status === 'paused';
     var anySold = S.captains.some(function (c) { return c.roster.some(function (p) { return !p.free; }); });
@@ -657,8 +662,10 @@
   $$('#org-bar [data-op]').forEach(function (button) {
     button.addEventListener('click', function () {
       var op = button.getAttribute('data-op');
-      var question = op === 'finish' && !settings().free_fill
-        ? 'Finish the auction now? Players still waiting stay unsold. This cannot be undone.' : CONFIRM[op];
+      var question = CONFIRM[op];
+      if (op === 'finish' && !settings().free_fill) question = 'Finish the auction now? Players still waiting stay unsold. This cannot be undone.';
+      else if (op === 'finish' && S.auction.status === 'picking') question = 'Finish now? The players nobody has picked yet are handed out free to teams with open spots, fewest players first. This cannot be undone.';
+      else if (op === 'finish' && settings().pick_leftovers) question = 'End the bidding now? Captains with open spots then pick the players still waiting, most tokens left first. This cannot be undone.';
       if (op === 'sell' && S.lot && S.lot.tie) question = 'Sell now? The tie goes to whichever of the tied captains bid first.';
       if (question && !window.confirm(T(question))) return;
       CA.busy(button, CA.api('control', { id: params.id, key: params.key, body: { op: op } }).then(function (data) {
@@ -715,13 +722,24 @@
       return;
     }
 
+    if (status === 'picking') {
+      stage.classList.remove('stage-starred');
+      renderPicking(stage);
+      return;
+    }
+
+    if (S.auction.final_round) stage.appendChild(finalRoundBanner());
+
     if (lot && lot.status === 'open') {
+      var lotMin = typeof lot.min_bid === 'number' ? lot.min_bid : settings().min_bid;
       var info = el('div',
         el('div.player-lot', T('Player ') + lot.no + (S.auction.round > 1 ? ' · Round ' + S.auction.round : '')),
         el('h2.player-name', lot.player.name, el('span.lot-star#lot-star', { hidden: true, title: T('You starred this player') }, '★ On your list')),
         lot.player.fields.length ? el('dl.player-fields', lot.player.fields.map(function (f) {
           return el('div.player-field', el('dt', f[0]), el('dd', f[1]));
-        })) : null);
+        })) : null,
+        lotMin > settings().min_bid ? el('p.notice.notice-warn.small.mt-2', T('Higher minimum for this player: ') + CA.num(lotMin) +
+          T(' tokens (it applies while a captain with an open spot can still bid that much).')) : null);
       stage.appendChild(el('div.stage-grid', info, clockNode()));
 
       if (lot.mode === 'live') {
@@ -729,9 +747,9 @@
         var mine = me();
         var box = el('div.top-bid#top-bid', { style: teamStyle(top) },
           el('div', el('div.tiny.muted', top ? 'Top bid' : 'Opening bid'),
-            el('div.top-bid-amount', CA.num(top ? lot.top_bid : settings().min_bid), el('small', 'tokens'))),
+            el('div.top-bid-amount', CA.num(top ? lot.top_bid : lotMin), el('small', 'tokens'))),
           top ? el('div.top-bid-who', el('span.swatch', { style: teamStyle(top) }), el('span', top.team), el('span.muted.small', '(' + top.name + ')'))
-              : el('div.muted', 'No bids yet. Minimum ' + CA.num(settings().min_bid) + '.'));
+              : el('div.muted', 'No bids yet. Minimum ' + CA.num(lotMin) + '.'));
         if (top && mine && top.id === mine.id) box.classList.add('mine');
         var topKey = lot.id + ':' + lot.top_bid;
         if (lastTopKey && lastTopKey !== topKey && top) box.classList.add('bump');
@@ -765,6 +783,71 @@
       el('p', T(sub)),
       status === 'paused' ? null : el('div.big-count#next-count', '')));
     tick();
+  }
+
+  // A later round with no sales yet ends the auction if it stays that way, so every screen says so before it happens.
+  function finalRoundBanner() {
+    var st = settings();
+    var after = !st.free_fill ? 'The players still left then stay unsold.'
+      : st.pick_leftovers ? 'Captains with open spots then pick the players still left, most tokens left first.'
+      : 'The players still left are then handed out free to teams with open spots.';
+    return el('div.notice.notice-warn.final-banner', { role: 'status' },
+      el('b', T('Last round unless someone is bought. ')),
+      T('If nobody is bought in this round, the auction ends after it. ' + after));
+  }
+
+  // The end with pick_leftovers on: captains with open spots pick the players nobody bought, one at a time, most tokens
+  // left first. The captain whose turn it is gets Pick buttons; the organiser can pick for them or press Finish.
+  function renderPicking(stage) {
+    var p = S.picking || { turn: null, order: [], players: [] };
+    var turn = captain(p.turn);
+    var mine = me();
+    var myTurn = !!(mine && turn && mine.id === turn.id);
+    var canPick = !!turn && (myTurn || isOrganiser());
+    var how = 'Captains with open spots pick the players nobody bought, one at a time, most tokens left first.';
+    if (isOrganiser()) how += ' You can pick for the captain whose turn it is, or press Finish to hand out the rest automatically.';
+    var box = el('div.waiting.picking',
+      el('p.eyebrow', T('Leftover players')),
+      el('h2', myTurn ? 'Your pick' : turn ? turn.name + ' is picking' : 'Picking is over'),
+      el('p', T(myTurn ? 'Pick one player for your team. Then it is the next captain\'s turn.' : how)));
+    if (p.order.length) {
+      box.appendChild(el('div.sealed-status', p.order.map(function (id, i) {
+        var c = captain(id);
+        var chip = el('span.sealed-chip', { style: teamStyle(c) }, el('i'), (i + 1) + '. ' + (c ? c.name : '?'));
+        if (i === 0) chip.classList.add('done');
+        return chip;
+      })));
+    }
+    var list = el('ul.leftover-list');
+    p.players.forEach(function (pl) {
+      list.appendChild(el('li.leftover',
+        el('div.grow',
+          el('b', pl.name),
+          pl.sub ? el('span.pill.leftover-sub', T('Happy to sub')) : null,
+          pl.fields.length ? el('div.tiny.muted', pl.fields.map(function (f) { return f[0] + ': ' + f[1]; }).join(' · ')) : null),
+        canPick ? el('button.btn.btn-sm.btn-primary', {
+          type: 'button', disabled: bidding,
+          onclick: function () { pickLeftover(pl, turn, this); }
+        }, myTurn ? 'Pick' : 'Pick for ' + turn.name) : null));
+    });
+    box.appendChild(list);
+    stage.appendChild(box);
+  }
+
+  function pickLeftover(player, turn, button) {
+    var question = me() ? 'Pick ' + player.name + T(' for your team? This cannot be undone.')
+      : 'Pick ' + player.name + ' for ' + turn.name + T('? This cannot be undone.');
+    if (!window.confirm(question)) return;
+    bidding = true;
+    CA.busy(button, CA.api('pick', { id: params.id, key: params.key, body: { player: player.id } }).then(function (data) {
+      bidding = false;
+      apply(data);
+      schedule();
+    })).catch(function (error) {
+      bidding = false;
+      CA.toast(error.message, 'bad');
+      schedule(100);
+    });
   }
 
   // Sealed bids tied at the top with the tie pause on. Captains only learn that it is tied (and whether they are in it);
@@ -983,7 +1066,9 @@
 
     // Step buttons: change the amount in the box, nothing is sent until Place bid. An empty box counts from `from`.
     // Steps stay between the lowest allowed bid and the max bid; only typing can go into an overdraft.
-    // With step_zero on, the minus buttons can go all the way down to 0 (the plus buttons still start at the lowest bid).
+    // With step_zero on, the minus buttons can go all the way down to 0 (the plus buttons still start at the lowest bid):
+    // a minus first stops at the lowest bid, and the next minus from there goes to 0
+    // (+50 then -10 with a 25 minimum used to land on 15).
     function stepButtons(from, lowest, blocked) {
       return el('div.bid-steps', { role: 'group', 'aria-label': 'Change the amount' }, [-100, -50, -10, 10, 50, 100].map(function (delta) {
         var size = Math.abs(delta);
@@ -993,8 +1078,9 @@
           onclick: function () {
             var now = parseInt(input.value, 10);
             if (isNaN(now)) now = from;
-            var floor = delta < 0 && st.step_zero ? 0 : lowest;
-            input.value = String(Math.max(floor, Math.min(now + delta, Math.max(normal, now))));
+            var next = Math.max(lowest, Math.min(now + delta, Math.max(normal, now)));
+            if (delta < 0 && st.step_zero && now <= lowest) next = 0;
+            input.value = String(next);
             bidDraft.value = input.value;
             disarm();
           }
@@ -1006,7 +1092,9 @@
     // your own sealed bid, passing once you have one, and going into an overdraft. The clock
     // stays in view and nothing is sent without it.
     var myBid = typeof lot.my_bid === 'number' ? lot.my_bid : null;
-    var lowest = lot.mode === 'live' && lot.top_bid !== null ? lot.top_bid + st.increment : st.min_bid;
+    // The first bid starts at this player's minimum (the higher minimum for some players, set by the organiser).
+    var lotMin = typeof lot.min_bid === 'number' ? lot.min_bid : st.min_bid;
+    var lowest = lot.mode === 'live' && lot.top_bid !== null ? lot.top_bid + st.increment : lotMin;
     var faces = [];
     var overdraftNote = false;
     var baseStatus = ['', ''];
@@ -1255,6 +1343,8 @@
       case 'reject': return 'The organiser rejected ' + who + '\'s bid of ' + CA.num(e.amount) + ' on ' + e.player;
       case 'overdraft': return who + ' used an overdraft (' + CA.num(e.amount) + ' over the cap) on ' + e.player + (e.note ? ' · ' + e.note : '');
       case 'setaside': return e.note || 'Willing subs set aside for the end';
+      case 'picking': return e.note || T('Bidding is over: captains pick the leftover players');
+      case 'pick': return team + T(' picked ') + e.player + (e.note ? ' (' + e.note.toLowerCase() + ')' : '');
       default: return e.note || e.type;
     }
   }
@@ -1263,7 +1353,7 @@
     var feed = CA.clear($('#feed'));
     S.feed.forEach(function (e) {
       var c = captain(e.captain);
-      var cls = e.type === 'sold' || e.type === 'free' ? 'li.sold' : (['start', 'pause', 'resume', 'round', 'finish', 'skip', 'unsold', 'undo', 'undrafted', 'reject', 'overdraft', 'setaside', 'tie', 'wheel'].indexOf(e.type) >= 0 ? 'li.sys' : 'li');
+      var cls = e.type === 'sold' || e.type === 'free' || e.type === 'pick' ? 'li.sold' : (['start', 'pause', 'resume', 'round', 'finish', 'skip', 'unsold', 'undo', 'undrafted', 'reject', 'overdraft', 'setaside', 'tie', 'wheel', 'picking'].indexOf(e.type) >= 0 ? 'li.sys' : 'li');
       // What happened to a player stays at the left edge; the bids and pauses on the way there sit indented under it.
       if (['bid', 'sealed', 'pass', 'decided', 'pause', 'resume', 'reject', 'tie', 'wheel'].indexOf(e.type) >= 0) cls += '.sub';
       feed.appendChild(el(cls, { style: teamStyle(c) }, el('span.dot'), el('span', eventText(e)), el('span.when', CA.timeOfDay(e.at))));

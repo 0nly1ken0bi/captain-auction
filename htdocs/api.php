@@ -128,7 +128,7 @@ try {
     $action = (string) ($_GET['action'] ?? '');
     $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
     $auctionId = preg_replace('/[^A-Za-z0-9]/', '', (string) ($_GET['a'] ?? ''));
-    $writes = ['create', 'save_setup', 'start', 'bid', 'sealed', 'control', 'ready', 'stars', 'delete'];
+    $writes = ['create', 'save_setup', 'start', 'bid', 'sealed', 'control', 'pick', 'ready', 'stars', 'delete'];
     if (in_array($action, $writes, true) && $method !== 'POST') {
         respond(['ok' => false, 'error' => 'Use POST.'], 405);
     }
@@ -205,6 +205,17 @@ try {
             $body = request_body();
             auction_tick($auctionId);
             organiser_control($auctionId, (string) ($body['op'] ?? ''));
+            respond(['ok' => true] + auction_state($auctionId, $access));
+
+        case 'pick':
+            // A leftover pick at the end: the captain whose turn it is, or the organiser for them.
+            $access = require_access($auctionId);
+            $body = request_body();
+            $playerId = filter_var($body['player'] ?? null, FILTER_VALIDATE_INT);
+            if ($playerId === false || $playerId < 1) {
+                throw new AuctionError('This page is out of date. Refresh it and pick again.');
+            }
+            pick_leftover($auctionId, $access, $playerId);
             respond(['ok' => true] + auction_state($auctionId, $access));
 
         case 'pool':

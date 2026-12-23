@@ -820,6 +820,114 @@ expect_error(function () use ($made, $setup) {
 }, 'on one item is 30 (30% of', 'the max bid per item still applies');
 organiser_control($made['id'], 'finish');
 
+echo "- last-round warning, keep going, captains pick the leftovers, higher minimum\n";
+$plain = clean_settings([]);
+check($plain['end_on_dry_round'] === 1 && $plain['pick_leftovers'] === 0 && $plain['floor_column'] === -1 && $plain['floor_bid'] === 0 && $plain['floor_value'] === '', 'the new options are off by default');
+$base = ['start_tokens' => 100, 'team_size' => 4, 'min_bid' => 10, 'increment' => 5];
+$roundNo = fn (string $id) => (int) db_value('SELECT round_no FROM ca_auctions WHERE id = ?', [$id]);
+$statusCount = fn (string $id, string $status) => (int) db_value('SELECT COUNT(*) FROM ca_players WHERE auction_id = ? AND status = ?', [$id, $status]);
+
+// The warning: a round after the first with no sales so far is the one that can end the auction.
+[$made, $setup] = setup_auction('live', 9, $base);
+$aid = $made['id'];
+$first = (int) $setup['captains'][0]['id'];
+start_auction($aid);
+$s = run_clock($aid);
+check($s['auction']['final_round'] === false, 'no last-round warning in round 1');
+place_live_bid($aid, $first, open_lot($aid), 10);
+for ($i = 0; $i < 40 && $roundNo($aid) < 2; $i++) {
+    $s = run_clock($aid);
+}
+check($roundNo($aid) === 2 && $s['auction']['final_round'] === true, 'round 2 with no sales yet shows the last-round warning');
+place_live_bid($aid, $first, open_lot($aid), 10);
+$s = run_clock($aid);
+check($s['auction']['final_round'] === false, 'the warning goes away once someone is sold that round');
+organiser_control($aid, 'finish');
+
+// Keep going until I finish: rounds with no sales don't end it.
+[$made] = setup_auction('live', 9, $base + ['end_on_dry_round' => 0]);
+$aid = $made['id'];
+start_auction($aid);
+for ($i = 0; $i < 40; $i++) {
+    $s = run_clock($aid);
+}
+check($s['auction']['status'] === 'live' && $roundNo($aid) >= 3, 'keep going: rounds with no sales go on');
+check($s['auction']['final_round'] === false, 'keep going: no last-round warning');
+organiser_control($aid, 'finish');
+check($statusCount($aid, 'free') === 9 && state($aid)['auction']['status'] === 'finished', 'keep going: Finish ends it and hands out the rest');
+
+// Captains pick the leftovers: most tokens first, one at a time, round and round.
+[$made, $setup] = setup_auction('live', 9, $base + ['free_fill' => 0, 'pick_leftovers' => 1]);
+check($setup['settings']['pick_leftovers'] === 0, 'picking the leftovers is off when leftovers stay unsold');
+[$made, $setup] = setup_auction('live', 9, $base + ['pick_leftovers' => 1]);
+$aid = $made['id'];
+[$alphaP, $bravoP, $charlieP] = array_map(fn ($c) => (int) $c['id'], $setup['captains']);
+$as = fn (int $c) => ['role' => 'captain', 'captain_id' => $c];
+start_auction($aid);
+run_clock($aid);
+place_live_bid($aid, $bravoP, open_lot($aid), 30);
+run_clock($aid);
+organiser_control($aid, 'finish');
+$s = state($aid);
+check($s['auction']['status'] === 'picking' && count($s['picking']['players']) === 8, 'Finish moves to picking with every unsold player waiting');
+check($s['picking']['turn'] === $alphaP && $s['picking']['order'] === [$alphaP, $charlieP, $bravoP], 'most tokens left picks first, ties in captain order');
+$leftIds = array_column($s['picking']['players'], 'id');
+expect_error(fn () => pick_leftover($aid, $as($charlieP), $leftIds[0]), 'not your turn', 'a captain cannot pick out of turn');
+pick_leftover($aid, $as($alphaP), $leftIds[0]);
+check(state($aid)['picking']['turn'] === $charlieP, 'the turn moves on after a pick');
+expect_error(fn () => pick_leftover($aid, organiser(), $leftIds[0]), 'already been picked', 'a player cannot be picked twice');
+pick_leftover($aid, organiser(), $leftIds[1]);
+$pickedFor = db_one('SELECT status, captain_id, price FROM ca_players WHERE id = ?', [$leftIds[1]]);
+check($pickedFor['status'] === 'free' && (int) $pickedFor['captain_id'] === $charlieP && (int) $pickedFor['price'] === 0, 'the organiser picks for the captain whose turn it is, for free');
+pick_leftover($aid, $as($bravoP), $leftIds[2]);
+check(state($aid)['picking']['turn'] === $alphaP, 'after everyone picked once, it goes round again');
+advance(600000);
+check(state($aid)['auction']['status'] === 'picking', 'the clock never moves picking on by itself');
+expect_error(fn () => place_live_bid($aid, $alphaP, open_lot($aid), 10), 'not open', 'no bidding while captains pick');
+organiser_control($aid, 'finish');
+check(state($aid)['auction']['status'] === 'finished' && $statusCount($aid, 'leftover') === 0 && $statusCount($aid, 'free') === 8, 'Finish while picking hands out whoever is left');
+
+// Picking ends by itself once every team is full.
+[$made] = setup_auction('live', 9, ['team_size' => 2] + $base + ['pick_leftovers' => 1]);
+$aid = $made['id'];
+start_auction($aid);
+run_clock($aid);
+organiser_control($aid, 'finish');
+for ($i = 0; $i < 6; $i++) {
+    $s = state($aid);
+    pick_leftover($aid, organiser(), (int) $s['picking']['players'][0]['id']);
+}
+check(state($aid)['auction']['status'] === 'finished' && $statusCount($aid, 'free') === 6 && $statusCount($aid, 'undrafted') === 3, 'picking ends when every team is full; the rest are not drafted');
+
+// A higher minimum for some players (the Rank column holds "Quark 1", "Quark 2", ...).
+$floor = $base + ['floor_column' => 2, 'floor_value' => 'Quark', 'floor_bid' => 50];
+[$made, $setup] = setup_auction('live', 9, $floor);
+check($setup['settings']['floor_column'] === 2 && $setup['settings']['floor_value'] === 'Quark' && $setup['settings']['floor_bid'] === 50, 'higher minimum saved');
+$aid = $made['id'];
+start_auction($aid);
+$s = run_clock($aid);
+check($s['lot']['min_bid'] === 50, 'the player up shows the higher minimum');
+$first = (int) $setup['captains'][0]['id'];
+expect_error(fn () => place_live_bid($aid, $first, open_lot($aid), 10), '50', 'a bid under the higher minimum is refused');
+place_live_bid($aid, $first, open_lot($aid), 50);
+check((int) db_value('SELECT MAX(amount) FROM ca_bids WHERE auction_id = ?', [$aid]) === 50, 'a bid at the higher minimum is taken');
+organiser_control($aid, 'finish');
+[$made, $setup] = setup_auction('live', 9, ['floor_value' => 'Quar'] + $floor);
+start_auction($made['id']);
+check(run_clock($made['id'])['lot']['min_bid'] === 10, 'the value must match a whole word');
+organiser_control($made['id'], 'finish');
+[$made, $setup] = setup_auction('live', 9, ['floor_bid' => 80] + $floor);
+start_auction($made['id']);
+check(run_clock($made['id'])['lot']['min_bid'] === 10, 'nobody can afford the higher minimum: the normal minimum is used');
+organiser_control($made['id'], 'finish');
+[$made, $setup] = setup_auction('live', 9, ['floor_bid' => 10] + $floor);
+check($setup['settings']['floor_column'] === -1 && $setup['settings']['floor_bid'] === 0, 'a higher minimum that is not higher is switched off');
+[$made, $setup] = setup_auction('sealed', 9, $floor + ['sealed_seconds' => 20]);
+start_auction($made['id']);
+run_clock($made['id']);
+expect_error(fn () => place_sealed_bid($made['id'], (int) $setup['captains'][0]['id'], open_lot($made['id']), 20), 'minimum bid for this player is 50', 'sealed: a bid under the higher minimum is refused');
+organiser_control($made['id'], 'finish');
+
 echo "- live updates (Pusher)\n";
 check(live_client_info('abc') === null, 'no Pusher settings: live updates are off and the room polls');
 $GLOBALS['CA_LIVE_CHANGED'] = [];

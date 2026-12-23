@@ -707,6 +707,13 @@ table.data td.num, table.data th.num { text-align: right; font-variant-numeric: 
   .waiting .big-count { font-size: 2.6rem; margin-top: var(--sp-2); }
 }
 
+/* The last-round warning, and captains picking the leftover players at the end */
+.final-banner { margin-bottom: var(--sp-3); }
+.leftover-list { list-style: none; margin: var(--sp-3) 0 0; padding: 0; display: grid; gap: var(--sp-2); text-align: left; }
+.leftover { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-md, 10px); background: var(--surface); }
+.leftover .grow { min-width: 0; }
+.leftover-sub { margin-left: var(--sp-2); font-size: 0.72rem; }
+
 .bid-panel { display: flex; flex-direction: column; gap: var(--sp-3); }
 .bid-quick { display: grid; gap: var(--sp-2); grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .bid-quick .btn { min-height: 54px; padding: 0 var(--sp-1); font-size: 1.05rem; line-height: 1.2; white-space: normal; }
