@@ -368,7 +368,9 @@ place_sealed_bid($finId, $fb, open_lot($finId), 15);
 place_sealed_bid($finId, $fc, open_lot($finId), null);
 organiser_control($finId, 'finish');
 $s = state($finId);
-check($s['auction']['status'] === 'finished' && captain_state($s, $fa)['roster'][0]['price'] === 15, 'Finish on an open tie: the first to bid wins, no pause');
+// The hand-out after Finish may give Alpha a free player too, so look for the sale anywhere on each roster.
+$paid15 = fn (int $c) => in_array(15, array_column(captain_state($s, $c)['roster'], 'price'), true);
+check($s['auction']['status'] === 'finished' && $paid15($fa) && !$paid15($fb), 'Finish on an open tie: the first to bid wins, no pause');
 // The tie wheel: off unless chosen; when on, one of the tied captains wins at random at the tied price.
 [$created, $setup] = setup_auction('sealed', 3, ['start_tokens' => 100, 'team_size' => 2, 'min_bid' => 10, 'sealed_seconds' => 30, 'tie_pause' => 1]);
 $noWheel = $created['id'];
